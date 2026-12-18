@@ -1,6 +1,6 @@
 const TableWrapper = ({ children }) => {
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="table-wrap">
       <table>{children}</table>
     </div>
   )

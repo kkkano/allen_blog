@@ -1,18 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Allen Blog Favicon - Neural Network A">
-  <defs>
-    <linearGradient id="g1" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#06b6d4;stop-opacity:1" />
-      <stop offset="100%" style="stop-color:#3b82f6;stop-opacity:1" />
-    </linearGradient>
-    <linearGradient id="g1b" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" style="stop-color:#8b5cf6;stop-opacity:1" />
-      <stop offset="100%" style="stop-color:#06b6d4;stop-opacity:1" />
-    </linearGradient>
-  </defs>
-  <rect width="48" height="48" rx="8" fill="white"/>
-  <g transform="translate(0,0)">
-    <circle cx="24" cy="24" r="18" fill="none" stroke="url(#g1)" stroke-width="1.6" opacity="0.4"/>
-    <path d="M24 8 L12 38 L16 38 L18 32 L30 32 L32 38 L36 38 L24 8Z M20 28 L24 16 L28 28 Z" fill="url(#g1)"/>
-    <circle cx="24" cy="20" r="1.6" fill="url(#g1b)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Allen comet">
+  <style>@media (prefers-color-scheme:dark){.day{display:none}.night{display:inline}}</style>
+  <g class="day">
+  <path fill="#30263b" fill-rule="evenodd" d="M9 99C18 88 30 68 43 44C60 13 68 4 77 6C91 9 79 52 80 78C80 92 83 97 91 97C100 97 110 87 116 83C118 81 120 83 118 86C110 98 98 111 84 111C65 111 63 95 64 77C65 58 72 26 71 22C68 22 60 36 53 50C43 70 29 100 20 110C16 115 1 109 9 99Z"/>
+  <path fill="#ef355f" fill-rule="evenodd" d="M8 79C-1 80 0 67 12 63C30 56 81 45 102 49C107 50 106 53 101 54C71 59 38 67 16 77Z"/>
+  <path fill="#10aaa6" fill-rule="evenodd" d="M104 7C106 22 108 24 122 26C108 28 106 31 104 45C101 31 99 28 86 26C99 24 101 21 104 7Z"/>
+</g>
+  <g class="night" display="none">
+  <path fill="#fff3e9" fill-rule="evenodd" d="M9 99C18 88 30 68 43 44C60 13 68 4 77 6C91 9 79 52 80 78C80 92 83 97 91 97C100 97 110 87 116 83C118 81 120 83 118 86C110 98 98 111 84 111C65 111 63 95 64 77C65 58 72 26 71 22C68 22 60 36 53 50C43 70 29 100 20 110C16 115 1 109 9 99Z"/>
+  <path fill="#ff6985" fill-rule="evenodd" d="M8 79C-1 80 0 67 12 63C30 56 81 45 102 49C107 50 106 53 101 54C71 59 38 67 16 77Z"/>
+  <path fill="#68e6d5" fill-rule="evenodd" d="M104 7C106 22 108 24 122 26C108 28 106 31 104 45C101 31 99 28 86 26C99 24 101 21 104 7Z"/>
   </g>
 </svg>

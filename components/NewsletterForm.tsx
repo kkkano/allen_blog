@@ -1,6 +1,7 @@
 'use client'
 
-import { FormEvent, useRef, useState } from 'react'
+import Icon from './Icon'
+import { FormEvent, useEffect, useRef, useState } from 'react'
 
 type NewsletterResponse = {
   error?: string
@@ -11,7 +12,7 @@ type NewsletterResponse = {
 type Status = 'idle' | 'submitting' | 'success' | 'error'
 
 export default function NewsletterForm({
-  title = 'Subscribe to the newsletter',
+  title = '订阅新文章',
   apiUrl = '/api/newsletter',
 }: {
   title?: string
@@ -21,15 +22,42 @@ export default function NewsletterForm({
   const [status, setStatus] = useState<Status>('idle')
   const [message, setMessage] = useState('')
   const [fallbackUrl, setFallbackUrl] = useState('')
+  const [embedAction, setEmbedAction] = useState('')
+
+  const formAction = apiUrl === '/api/newsletter' ? embedAction : ''
+
+  useEffect(() => {
+    if (apiUrl !== '/api/newsletter') return
+
+    // Buttondown's verification page needs a browser form submission in embed mode.
+    const controller = new AbortController()
+    fetch(apiUrl, { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((config) => {
+        if (config?.mode === 'embed' && config.formAction) setEmbedAction(config.formAction)
+      })
+      .catch(() => {
+        // POST still provides a direct subscription link if loading the config fails.
+        if (!controller.signal.aborted) setEmbedAction('')
+      })
+    return () => controller.abort()
+  }, [apiUrl])
 
   const isSubmitting = status === 'submitting'
-  const isSubscribed = status === 'success'
+  const isSubmitted = status === 'success'
   const isError = status === 'error'
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    if (formAction) {
+      setStatus('idle')
+      setFallbackUrl('')
+      setMessage('请在新页面完成验证，再查看邮箱中的确认信。')
+      return
+    }
+
     event.preventDefault()
 
-    if (!inputRef.current || isSubmitting || isSubscribed) {
+    if (!inputRef.current || isSubmitting || isSubmitted) {
       return
     }
 
@@ -47,83 +75,66 @@ export default function NewsletterForm({
         body: JSON.stringify({ email }),
       })
 
-      const data = (await response.json().catch(() => ({}))) as NewsletterResponse
+      const data = (await response.json()) as NewsletterResponse
 
-      if (!response.ok) {
+      if (!response.ok || data.error || !data.message) {
         setStatus('error')
-        setMessage(data.error || 'Unable to subscribe right now. Please try again later.')
+        setMessage(data.error || '暂时无法订阅，请稍后重试。')
         setFallbackUrl(data.fallbackUrl || '')
         return
       }
 
       inputRef.current.value = ''
       setStatus('success')
-      setMessage(data.message || '订阅成功，请去邮箱点确认链接。')
+      setMessage(data.message)
     } catch {
       setStatus('error')
-      setMessage('Network error. Please check your connection and try again.')
+      setMessage('网络连接失败，请稍后重试。')
     }
   }
 
   return (
-    <div>
-      <div className="pb-1 text-lg font-semibold text-gray-800 dark:text-gray-100">{title}</div>
-      <form className="flex flex-col sm:flex-row" onSubmit={onSubmit}>
-        <div>
-          <label htmlFor="email-input">
-            <span className="sr-only">Email address</span>
-            <input
-              id="email-input"
-              ref={inputRef}
-              type="email"
-              name="email"
-              autoComplete="email"
-              required
-              disabled={isSubmitting || isSubscribed}
-              placeholder={isSubscribed ? "You're subscribed! 🎉" : 'Enter your email'}
-              className="w-72 rounded-md px-4 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-primary-600 dark:bg-black [.gradient_&]:focus:ring-pink-600"
-            />
-          </label>
-        </div>
-
-        <div className="mt-2 flex w-full rounded-md shadow-sm sm:ml-3 sm:mt-0">
-          <button
-            type="submit"
-            disabled={isSubmitting || isSubscribed}
-            className={`w-full rounded-md bg-primary-500 px-4 py-2 font-medium text-white focus:outline-none focus:ring-2 focus:ring-primary-600 focus:ring-offset-2 dark:ring-offset-black sm:py-0 [.gradient_&]:bg-pink-500 [.gradient_&]:focus:ring-pink-600 ${
-              isSubmitting || isSubscribed
-                ? 'cursor-default opacity-80'
-                : 'hover:bg-primary-700 dark:hover:bg-primary-400 [.gradient_&]:hover:bg-pink-600 dark:[.gradient_&]:hover:bg-pink-400'
-            }`}
-          >
-            {isSubmitting ? 'Submitting...' : isSubscribed ? 'Thank you!' : 'Sign up'}
-          </button>
-        </div>
+    <section className="letter">
+      <h2>
+        <Icon name="mail" size={24} /> {title}
+      </h2>
+      <form
+        action={formAction || undefined}
+        method="post"
+        target={formAction ? '_blank' : undefined}
+        rel="noopener noreferrer"
+        onSubmit={onSubmit}
+        aria-busy={isSubmitting}
+      >
+        {formAction && <input type="hidden" name="embed" value="1" />}
+        <input
+          ref={inputRef}
+          type="email"
+          aria-label="邮箱地址"
+          name="email"
+          required
+          autoComplete="email"
+          placeholder={isSubmitted ? '已提交' : '你的邮箱地址'}
+          disabled={isSubmitting || isSubmitted}
+        />
+        <button type="submit" disabled={isSubmitting || isSubmitted}>
+          {isSubmitting ? '提交中…' : isSubmitted ? '已提交' : '订阅'}{' '}
+          <Icon name={isSubmitted ? 'check' : 'right'} size={16} />
+        </button>
       </form>
-
-      {isError && (
-        <div className="w-72 pt-2 text-sm text-red-500 dark:text-red-400 sm:w-96">
-          <p>{message}</p>
-          {fallbackUrl && (
-            <p className="mt-1">
-              Prefer email?{' '}
-              <a
-                href={fallbackUrl}
-                className="text-primary-500 underline underline-offset-2 hover:text-primary-600 dark:text-primary-400 dark:hover:text-primary-300 [.gradient_&]:text-pink-500 [.gradient_&]:hover:text-pink-600 dark:[.gradient_&]:text-pink-400 dark:[.gradient_&]:hover:text-pink-300"
-              >
-                Subscribe via fallback link
-              </a>
-              .
-            </p>
-          )}
-        </div>
-      )}
-
-      {isSubscribed && (
-        <div className="w-72 pt-2 text-sm text-green-600 dark:text-green-400 sm:w-96">
+      {message && (
+        <p role={isError ? 'alert' : 'status'}>
           {message}
-        </div>
+          {fallbackUrl && (
+            <>
+              {' '}
+              <a href={fallbackUrl} target="_blank" rel="noopener noreferrer">
+                备用订阅入口
+              </a>
+            </>
+          )}
+        </p>
       )}
-    </div>
+    </section>
   )
 }

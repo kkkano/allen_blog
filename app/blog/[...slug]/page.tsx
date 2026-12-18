@@ -29,7 +29,7 @@ export async function generateMetadata(props: {
   const post = allBlogs.find((p) => p.slug === slug)
   const authorList = post?.authors || ['default']
   const authorDetails = authorList.map((author) => {
-    const authorResults = allAuthors.find((p) => p.slug === author)
+    const authorResults = allAuthors.find((p) => p.slug.toLowerCase() === author.toLowerCase())
     return coreContent(authorResults as Authors)
   })
   if (!post) {
@@ -93,7 +93,7 @@ export default async function Page(props: { params: Promise<{ slug: string[] }> 
   const post = allBlogs.find((p) => p.slug === slug) as Blog
   const authorList = post?.authors || ['allen']
   const authorDetails = authorList.map((author) => {
-    const authorResults = allAuthors.find((p) => p.slug === author)
+    const authorResults = allAuthors.find((p) => p.slug.toLowerCase() === author.toLowerCase())
     return coreContent(authorResults as Authors)
   })
   const mainContent = coreContent(post)

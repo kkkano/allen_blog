@@ -1,6 +1,7 @@
 import { sortPosts, allCoreContent } from 'pliny/utils/contentlayer'
-import { allBlogs } from 'contentlayer/generated'
+import { allBlogs, allAuthors } from 'contentlayer/generated'
 import Main from './Main'
+import { rankedTags } from 'lib/tags'
 import siteMetadata from '@/data/siteMetadata'
 
 const jsonLd = {
@@ -26,20 +27,13 @@ const jsonLd = {
 }
 
 export default async function Page() {
+  const avatar =
+    allAuthors.find((author) => author.slug === 'allen')?.avatar ||
+    '/static/images/allen_avatar.png'
   const sortedPosts = sortPosts(allBlogs)
   const posts = allCoreContent(sortedPosts)
 
-  // Collect unique tags sorted by frequency for TypeWriter
-  const tagCount: Record<string, number> = {}
-  for (const post of posts) {
-    for (const tag of post.tags) {
-      tagCount[tag] = (tagCount[tag] || 0) + 1
-    }
-  }
-  const topTags = Object.entries(tagCount)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 8)
-    .map(([tag]) => tag)
+  const topTags = rankedTags.slice(0, 8).map((tag) => tag.label)
 
   return (
     <>
@@ -47,7 +41,7 @@ export default async function Page() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <Main posts={posts} topTags={topTags} />
+      <Main avatar={avatar} posts={posts} topTags={topTags} />
     </>
   )
 }

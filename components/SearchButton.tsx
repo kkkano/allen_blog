@@ -1,35 +1,35 @@
+'use client'
+
+import { useContext } from 'react'
 import { AlgoliaButton } from 'pliny/search/AlgoliaButton'
-import { KBarButton } from 'pliny/search/KBarButton'
 import siteMetadata from '@/data/siteMetadata'
+import Icon from './Icon'
+import { OpenSearch } from './Search'
 
-const SearchButton = () => {
-  if (
-    siteMetadata.search &&
-    (siteMetadata.search.provider === 'algolia' || siteMetadata.search.provider === 'kbar')
-  ) {
-    const SearchButtonWrapper =
-      siteMetadata.search.provider === 'algolia' ? AlgoliaButton : KBarButton
-
-    return (
-      <SearchButtonWrapper aria-label="Search">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth={1.5}
-          stroke="currentColor"
-          className="h-6 w-6 text-gray-900 hover:text-primary-500 dark:text-gray-100
-          dark:hover:text-primary-400 [.gradient_&]:hover:text-pink-500 dark:[.gradient_&]:hover:text-pink-400"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
-          />
-        </svg>
-      </SearchButtonWrapper>
-    )
-  }
+export default function SearchButton({ label = false }: { label?: boolean }) {
+  const open = useContext(OpenSearch)
+  const provider = siteMetadata.search?.provider
+  const content = (
+    <>
+      <Icon name="search" size={label ? 17 : 20} />
+      {label && (
+        <>
+          搜索文章 <kbd>Ctrl K</kbd>
+        </>
+      )}
+    </>
+  )
+  if (provider === 'algolia') return <AlgoliaButton aria-label="搜索文章">{content}</AlgoliaButton>
+  if (provider !== 'kbar') return null
+  return (
+    <button
+      type="button"
+      aria-label="搜索文章"
+      title="搜索文章 (Ctrl K)"
+      data-search=""
+      onClick={open}
+    >
+      {content}
+    </button>
+  )
 }
-
-export default SearchButton

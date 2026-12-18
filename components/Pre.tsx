@@ -2,6 +2,7 @@
 
 import { isValidElement, useRef, useState, type ReactNode } from 'react'
 import Mermaid from './Mermaid'
+import Icon from './Icon'
 
 interface PreProps {
   children?: ReactNode
@@ -117,63 +118,15 @@ export default function Pre({ children, className, ...props }: PreProps) {
   }
 
   return (
-    <div className="group relative my-6 overflow-hidden rounded-xl border border-gray-200 bg-gray-900 dark:border-gray-700">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-gray-700 bg-gray-800 px-4 py-2">
-        <div className="flex items-center space-x-2">
-          {/* Terminal dots */}
-          <div className="flex space-x-1.5">
-            <div className="h-3 w-3 rounded-full bg-red-500" />
-            <div className="h-3 w-3 rounded-full bg-yellow-500" />
-            <div className="h-3 w-3 rounded-full bg-green-500" />
-          </div>
-          {/* Language label */}
-          <span className="ml-3 text-xs font-medium text-gray-400">{displayLanguage}</span>
-        </div>
-        {/* Copy button */}
-        <button
-          onClick={handleCopy}
-          className="flex items-center space-x-1 rounded px-2 py-1 text-xs text-gray-400 transition-colors hover:bg-gray-700 hover:text-white"
-          aria-label="Copy code"
-        >
-          {copied ? (
-            <>
-              <svg
-                className="h-4 w-4 text-green-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M5 13l4 4L19 7"
-                />
-              </svg>
-              <span>Copied!</span>
-            </>
-          ) : (
-            <>
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
-                />
-              </svg>
-              <span>Copy</span>
-            </>
-          )}
+    <div className="codebox">
+      <div className="code-head">
+        {displayLanguage}
+        <button type="button" onClick={handleCopy} aria-label="复制代码">
+          <Icon name={copied ? 'check' : 'copy'} size={15} />
+          {copied ? '已复制' : '复制'}
         </button>
       </div>
-      {/* Code content */}
-      <pre
-        ref={preRef}
-        className={`overflow-x-auto p-4 text-sm leading-relaxed [&>code>.line>.line-number]:table-cell [&>code>.line>.line-number]:select-none [&>code>.line>.line-number]:pr-4 [&>code>.line>.line-number]:text-right [&>code>.line>.line-number]:text-gray-500 [&>code>.line>.line-number]:opacity-50 [&>code>.line]:table-row [&>code]:block ${className || ''}`}
-        {...props}
-      >
+      <pre ref={preRef} className={className} {...props}>
         {children}
       </pre>
     </div>

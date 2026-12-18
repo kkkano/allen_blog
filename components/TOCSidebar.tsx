@@ -1,84 +1,77 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { usePathname } from 'next/navigation'
+import Icon from './Icon'
 
-interface TocItem {
-  value: string
-  url: string
-  depth: number
-}
-
-interface TOCSidebarProps {
-  toc: TocItem[]
-}
-
-export default function TOCSidebar({ toc }: TOCSidebarProps) {
-  const [activeId, setActiveId] = useState<string>('')
-
-  const handleScroll = useCallback(() => {
-    const headings = toc.map((item) => {
-      const id = item.url.replace('#', '')
-      const element = document.getElementById(id)
-      return { id, top: element?.getBoundingClientRect().top ?? Infinity }
-    })
-
-    // Find the first heading that's below the top of the viewport (with offset)
-    const offset = 100
-    const current = headings.find((h) => h.top > offset) || headings[headings.length - 1]
-
-    // Get the previous heading (the one we're currently reading)
-    const currentIndex = headings.findIndex((h) => h.id === current?.id)
-    const activeHeading = currentIndex > 0 ? headings[currentIndex - 1] : headings[0]
-
-    if (activeHeading) {
-      setActiveId(activeHeading.id)
-    }
-  }, [toc])
-
+export default function TOCSidebar() {
+  const pathname = usePathname()
+  const [headings, setHeadings] = useState<HTMLElement[]>([])
+  const [active, setActive] = useState(0)
+  const details = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
-    window.addEventListener('scroll', handleScroll, { passive: true })
-    handleScroll()
-    return () => window.removeEventListener('scroll', handleScroll)
-  }, [handleScroll])
-
-  if (!toc.length) return null
-
+    // Read the rendered heading IDs so MDX math, repeated titles and non-Latin slugs match exactly.
+    const sections = Array.from(
+      document.querySelectorAll<HTMLElement>('#post-body :is(h1,h2,h3)[id]')
+    )
+    setHeadings(sections)
+    const desktop = matchMedia('(min-width:1081px)')
+    const resize = () => {
+      if (details.current) details.current.open = desktop.matches
+    }
+    const update = () => {
+      let index = 0
+      for (let i = 1; i < sections.length; i++) {
+        if (sections[i].getBoundingClientRect().top > 148) break
+        index = i
+      }
+      setActive(index)
+    }
+    resize()
+    update()
+    desktop.addEventListener('change', resize)
+    window.addEventListener('scroll', update, { passive: true })
+    return () => {
+      desktop.removeEventListener('change', resize)
+      window.removeEventListener('scroll', update)
+    }
+  }, [pathname])
+  useEffect(() => {
+    const nav = details.current?.querySelector('nav')
+    const item = nav?.children[active] as HTMLElement | undefined
+    if (
+      nav &&
+      item &&
+      (item.offsetTop < nav.scrollTop ||
+        item.offsetTop + item.offsetHeight > nav.scrollTop + nav.clientHeight)
+    )
+      nav.scrollTop = item.offsetTop - 70
+  }, [active, headings])
   return (
-    <nav className="hidden max-h-[calc(100vh-200px)] overflow-y-auto xl:block">
-      <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-        On this page
-      </h2>
-      <ul className="space-y-2 border-l-2 border-gray-200 dark:border-gray-700">
-        {toc.map((item) => {
-          const id = item.url.replace('#', '')
-          const isActive = activeId === id
-          const paddingLeft = (item.depth - 1) * 12 + 12
-
-          return (
-            <li key={item.url}>
-              <a
-                href={item.url}
-                style={{ paddingLeft: `${paddingLeft}px` }}
-                className={`-ml-[2px] block border-l-2 py-1 text-sm transition-all duration-200 ${
-                  isActive
-                    ? 'border-cyan-500 font-medium text-cyan-600 dark:text-cyan-400 [.gradient_&]:border-pink-500 [.gradient_&]:text-pink-600 dark:[.gradient_&]:text-pink-400'
-                    : 'border-transparent text-gray-600 hover:border-gray-400 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
-                }`}
-                onClick={(e) => {
-                  e.preventDefault()
-                  const element = document.getElementById(id)
-                  if (element) {
-                    element.scrollIntoView({ behavior: 'smooth' })
-                    setActiveId(id)
-                  }
-                }}
-              >
-                {item.value}
-              </a>
-            </li>
-          )
-        })}
-      </ul>
-    </nav>
+    <aside className="toc" hidden={!headings.length}>
+      <details ref={details}>
+        <summary>
+          <Icon name="list" size={18} />
+          目录
+          <Icon name="down" size={16} />
+        </summary>
+        <nav aria-label="文章目录">
+          {headings.map((section, index) => (
+            <button
+              type="button"
+              className={`depth-${section.localName}`}
+              key={section.id}
+              aria-current={active === index ? 'location' : undefined}
+              onClick={() => {
+                if (details.current && innerWidth <= 1080) details.current.open = false
+                section.scrollIntoView({ block: 'start' })
+              }}
+            >
+              {section.innerText.trim()}
+            </button>
+          ))}
+        </nav>
+      </details>
+    </aside>
   )
 }

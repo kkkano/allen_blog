@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useEffect, useState } from 'react'
+import { useMotion } from './Motion'
 
 interface TypeWriterProps {
   words: string[]
@@ -12,42 +13,37 @@ interface TypeWriterProps {
 
 export default function TypeWriter({
   words,
-  typeSpeed = 100,
-  deleteSpeed = 50,
-  delayBetweenWords = 2000,
-  className = '',
+  typeSpeed = 80,
+  deleteSpeed = 40,
+  delayBetweenWords = 2500,
+  className = 'word',
 }: TypeWriterProps) {
-  const [currentWordIndex, setCurrentWordIndex] = useState(0)
-  const [currentText, setCurrentText] = useState('')
-  const [isDeleting, setIsDeleting] = useState(false)
-
-  const type = useCallback(() => {
-    const currentWord = words[currentWordIndex]
-
-    if (isDeleting) {
-      setCurrentText((prev) => prev.slice(0, -1))
-      if (currentText === '') {
-        setIsDeleting(false)
-        setCurrentWordIndex((prev) => (prev + 1) % words.length)
-      }
-    } else {
-      setCurrentText(currentWord.slice(0, currentText.length + 1))
-      if (currentText === currentWord) {
-        setTimeout(() => setIsDeleting(true), delayBetweenWords)
-        return
-      }
-    }
-  }, [currentText, currentWordIndex, isDeleting, words, delayBetweenWords])
-
+  const { enabled } = useMotion()
+  const [text, setText] = useState(words[0])
   useEffect(() => {
-    const timeout = setTimeout(type, isDeleting ? deleteSpeed : typeSpeed)
-    return () => clearTimeout(timeout)
-  }, [type, isDeleting, deleteSpeed, typeSpeed])
-
+    setText(words[0])
+    if (!enabled || words.length < 2) return
+    let index = 0
+    let length = words[0].length
+    let deleting = true
+    const tick = () => {
+      if (!length) {
+        deleting = false
+        index = (index + 1) % words.length
+      }
+      length += deleting ? -1 : 1
+      setText(words[index].slice(0, length))
+      const complete = length === words[index].length
+      if (complete) deleting = true
+      timer = setTimeout(tick, complete ? delayBetweenWords : deleting ? deleteSpeed : typeSpeed)
+    }
+    let timer = setTimeout(tick, 3200)
+    return () => clearTimeout(timer)
+  }, [enabled, words, delayBetweenWords, typeSpeed, deleteSpeed])
   return (
-    <span className={className}>
-      {currentText}
-      <span className="animate-pulse text-primary-500">|</span>
-    </span>
+    <>
+      <span className={className}>{text}</span>
+      <i className="cursor" aria-hidden="true" />
+    </>
   )
 }

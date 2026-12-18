@@ -1,0 +1,80 @@
+'use client'
+
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { usePathname } from 'next/navigation'
+
+const MotionContext = createContext({ enabled: true, reduced: false, toggle: () => {} })
+export const useMotion = () => useContext(MotionContext)
+const preference = 'allen-reduce-motion'
+
+function flourish(event: PointerEvent) {
+  const target = event.target
+  if (event.button !== 0 || !(target instanceof Element) || !target.closest('a,button,summary'))
+    return
+  const mark = document.createElement('span')
+  mark.className = 'touchmark'
+  mark.setAttribute('aria-hidden', 'true')
+  mark.style.left = `${event.clientX}px`
+  mark.style.top = `${event.clientY}px`
+  mark.innerHTML = `<svg viewBox="0 0 64 48" fill="none"><path pathLength="1" d="M4 32Q29 16 56 17" stroke="var(--berry)" stroke-width="2.5" stroke-linecap="round"/><path fill="var(--mint)" d="M48 1Q49 9 57 10 49 11 48 19 47 11 39 10 47 9 48 1Z"/></svg>`
+  document.body.append(mark)
+  mark
+    .animate(
+      [
+        { opacity: 0, transform: 'scale(.38)' },
+        { opacity: 0.93, transform: 'scale(.93)', offset: 0.32 },
+        { opacity: 0, transform: 'translateY(-6px) scale(1.13)' },
+      ],
+      { duration: 395, easing: 'ease-out' }
+    )
+    .finished.finally(() => mark.remove())
+}
+
+export function MotionProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname()
+  const [quiet, setQuiet] = useState(false)
+  const [reduced, setReduced] = useState(false)
+  const enabled = !quiet && !reduced
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const sync = () => setReduced(media.matches)
+    sync()
+    try {
+      setQuiet(localStorage.getItem(preference) === 'true')
+    } catch {
+      /* Private browsing */
+    }
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.dataset.motion = enabled ? 'on' : 'off'
+    if (!enabled) return
+    document.addEventListener('pointerdown', flourish)
+    return () => document.removeEventListener('pointerdown', flourish)
+  }, [enabled])
+
+  useEffect(() => {
+    if (enabled)
+      document.getElementById('content')?.animate(
+        [
+          { opacity: 0.55, transform: 'translateY(4px)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        { duration: 280, easing: 'ease-out' }
+      )
+  }, [pathname, enabled])
+
+  function toggle() {
+    setQuiet(!quiet)
+    try {
+      localStorage.setItem(preference, String(!quiet))
+    } catch {
+      /* Session only */
+    }
+  }
+  return (
+    <MotionContext.Provider value={{ enabled, reduced, toggle }}>{children}</MotionContext.Provider>
+  )
+}

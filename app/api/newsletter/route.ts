@@ -52,78 +52,40 @@ function isValidEmail(email: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 }
 
-async function getProviderMessage(response: Response) {
-  try {
-    const payload = await response.json()
-    if (typeof payload === 'string') {
-      return payload
-    }
-
-    if (Array.isArray(payload?.detail)) {
-      return payload.detail
-        .map((item) => {
-          if (typeof item === 'string') {
-            return item
-          }
-
-          if (item?.msg && typeof item.msg === 'string') {
-            return item.msg
-          }
-
-          return ''
-        })
-        .filter(Boolean)
-        .join('; ')
-    }
-
-    if (payload?.detail && typeof payload.detail === 'string') {
-      return payload.detail
-    }
-
-    if (payload?.error && typeof payload.error === 'string') {
-      return payload.error
-    }
-
-    if (payload?.message && typeof payload.message === 'string') {
-      return payload.message
-    }
-
-    return ''
-  } catch {
-    return ''
-  }
-}
-
-function mapProviderError(status: number, providerMessage: string) {
-  const normalized = providerMessage.toLowerCase()
-
-  if (status === 409 || (status === 400 && normalized.includes('already'))) {
-    return { status: 409, error: '你已订阅，无需重复操作。' }
+function providerError(status: number, code?: string) {
+  if (status === 409 || code === 'email_already_exists' || code === 'subscriber_already_exists') {
+    return toErrorResponse('这个邮箱已有订阅记录，请查看此前的确认邮件。', 409)
   }
 
-  if (status === 400) {
-    return { status: 400, error: 'Please enter a valid email address.' }
+  if (code === 'newsletter_not_accepting_subscribers') {
+    return toErrorResponse('目前暂时无法接收新订阅，请稍后再试。', 503)
   }
 
-  if (status === 422) {
-    return { status: 400, error: providerMessage || 'Please enter a valid email address.' }
-  }
-
-  if (status === 401 || status === 403) {
-    return {
-      status: 503,
-      error: 'Newsletter service is temporarily unavailable. Please use the fallback link.',
-    }
+  if (code === 'email_invalid' || code === 'email_empty') {
+    return toErrorResponse('请检查邮箱地址。', 400)
   }
 
   if (status === 429) {
-    return { status: 429, error: 'Too many requests. Please try again in a minute.' }
+    return toErrorResponse('请求过于频繁，请稍后再试。', 429)
   }
 
-  return {
-    status: 502,
-    error: providerMessage || 'Unable to subscribe right now. Please try again later.',
+  if (status === 400 || status === 422) {
+    return toErrorResponse('订阅请求未通过，请检查邮箱或前往订阅页继续。', 400)
   }
+
+  return toErrorResponse(
+    '订阅服务暂时不可用，请稍后再试。',
+    status === 401 || status === 403 ? 503 : 502
+  )
+}
+
+function subscriptionResponse(confirmed: boolean) {
+  return NextResponse.json(
+    {
+      message: confirmed ? '订阅已确认。' : '申请已提交，请点击邮件里的链接确认订阅。',
+    },
+    { status: 201 }
+  )
 }
 
 function parseEmbedStatus(html: string) {
@@ -154,13 +116,16 @@ async function subscribeViaApi(email: string) {
     cache: 'no-store',
   })
 
-  if (response.ok) {
-    return NextResponse.json({ message: '订阅成功，请去邮箱点确认链接。' }, { status: 201 })
+  const subscriber = await response.json().catch(() => null)
+  if (!response.ok) {
+    return providerError(response.status, subscriber?.code)
   }
 
-  const providerMessage = await getProviderMessage(response)
-  const mappedError = mapProviderError(response.status, providerMessage)
-  return toErrorResponse(mappedError.error, mappedError.status)
+  if (subscriber?.type === 'unactivated' || subscriber?.type === 'regular') {
+    return subscriptionResponse(subscriber.type === 'regular')
+  }
+
+  return toErrorResponse('暂时无法确认订阅状态，请前往订阅页查看。', 502)
 }
 
 async function subscribeViaEmbed(email: string) {
@@ -180,20 +145,19 @@ async function subscribeViaEmbed(email: string) {
   const html = await response.text()
   const embedStatus = parseEmbedStatus(html)
 
-  if (!response.ok) {
-    return toErrorResponse('Unable to subscribe right now. Please try again later.', 502)
+  if (
+    response.ok &&
+    (embedStatus === 'email_address_confirmed' || embedStatus === 'email_address_unconfirmed')
+  ) {
+    return subscriptionResponse(embedStatus === 'email_address_confirmed')
   }
 
-  if (embedStatus === 'email_address_confirmed' || embedStatus === 'email_address_unconfirmed') {
-    return NextResponse.json({ message: '订阅成功，请去邮箱点确认链接。' }, { status: 201 })
+  // A browser challenge or unrecognized HTML cannot confirm a subscription.
+  if (response.ok || response.status === 400) {
+    return toErrorResponse('请前往订阅页完成验证。', 422)
   }
 
-  return NextResponse.json(
-    {
-      message: '订阅请求已提交，请去邮箱点确认链接。',
-    },
-    { status: 201 }
-  )
+  return providerError(response.status)
 }
 
 export async function GET() {
@@ -208,6 +172,7 @@ export async function GET() {
       message: 'Newsletter service is ready.',
       provider,
       mode: hasApiKey() ? 'api' : 'embed',
+      formAction: hasApiKey() ? undefined : buttondownEmbedRoute,
       fallbackUrl,
     },
     { status: 200 }
@@ -229,18 +194,18 @@ export async function POST(request: Request) {
     return toErrorResponse('Request body must be valid JSON.', 400)
   }
 
-  const email = payload?.email?.trim() || ''
+  const email = typeof payload?.email === 'string' ? payload.email.trim() : ''
   if (!email) {
-    return toErrorResponse('Email is required.', 400)
+    return toErrorResponse('请输入邮箱地址。', 400)
   }
 
   if (!isValidEmail(email)) {
-    return toErrorResponse('Please enter a valid email address.', 400)
+    return toErrorResponse('请检查邮箱地址。', 400)
   }
 
-  if (hasApiKey()) {
-    return subscribeViaApi(email)
+  try {
+    return await (hasApiKey() ? subscribeViaApi(email) : subscribeViaEmbed(email))
+  } catch {
+    return toErrorResponse('暂时无法连接订阅服务，请稍后再试。', 502)
   }
-
-  return subscribeViaEmbed(email)
 }
