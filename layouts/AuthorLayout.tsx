@@ -29,8 +29,12 @@ export default function AuthorLayout({ children, content }: Props) {
         <h1>{name}</h1>
         <p>
           {occupation}
-          <br />
-          {company}
+          {company && (
+            <>
+              <br />
+              {company}
+            </>
+          )}
         </p>
         <Socials
           github={github}
