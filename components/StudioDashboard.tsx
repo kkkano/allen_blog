@@ -1,9 +1,15 @@
 'use client'
 
-import { FormEvent, useCallback, useEffect, useState } from 'react'
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Image from 'next/image'
+import Link from '@/components/Link'
 
 type AttachmentType = 'film' | 'music' | 'book' | 'link'
 type Visibility = 'public' | 'private'
+type EventType = 'page_view' | 'page_time' | 'click' | 'newsletter_submit'
+type DaysRange = 7 | 30 | 90
+type MomentFilter = 'all' | Visibility
+type EventFilter = 'all' | EventType
 
 type Moment = {
   id: string
@@ -20,7 +26,7 @@ type Moment = {
 type AnalyticsEvent = {
   id: string
   visitor_id: string
-  event_type: 'page_view' | 'page_time' | 'click' | 'newsletter_submit'
+  event_type: EventType
   path: string
   target: string | null
   duration_ms: number | null
@@ -40,12 +46,43 @@ type AnalyticsData = {
   popularPages: Array<{ path: string; views: number }>
 }
 
-const eventLabels = {
+const MAX_BODY_LENGTH = 3000
+const INITIAL_EVENTS_COUNT = 15
+
+const daysOptions: Array<{ value: DaysRange; label: string }> = [
+  { value: 7, label: '7 天' },
+  { value: 30, label: '30 天' },
+  { value: 90, label: '90 天' },
+]
+
+const attachmentOptions: Array<{ value: AttachmentType; label: string; placeholder: string }> = [
+  { value: 'link', label: '分享', placeholder: '文章、项目或网页标题' },
+  { value: 'film', label: '看过', placeholder: '电影或剧集名称' },
+  { value: 'music', label: '在听', placeholder: '专辑或单曲名称' },
+  { value: 'book', label: '读过', placeholder: '书名' },
+]
+
+const attachmentLabels: Record<AttachmentType, string> = {
+  link: '分享',
+  film: '看过',
+  music: '在听',
+  book: '读过',
+}
+
+const eventLabels: Record<EventType, string> = {
   page_view: '访问页面',
   page_time: '停留时间',
-  click: '点击',
+  click: '点击动作',
   newsletter_submit: '提交订阅',
 }
+
+const eventFilterOptions: Array<{ value: EventFilter; label: string }> = [
+  { value: 'all', label: '全部' },
+  { value: 'page_view', label: '访问页面' },
+  { value: 'page_time', label: '停留时间' },
+  { value: 'click', label: '点击' },
+  { value: 'newsletter_submit', label: '订阅' },
+]
 
 const authErrors: Record<string, string> = {
   oauth: '请在 Vercel 生产环境配置 GITHUB_CLIENT_ID 和 GITHUB_CLIENT_SECRET 后重新部署。',
@@ -82,7 +119,16 @@ function formatTime(value: string) {
   }).format(new Date(value))
 }
 
+function formatSyncTime(value: Date) {
+  return new Intl.DateTimeFormat('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).format(value)
+}
+
 function formatDuration(value: number) {
+  if (value <= 0) return '0 秒'
   if (value < 1000) return '少于 1 秒'
   const seconds = Math.round(value / 1000)
   if (seconds < 60) return `${seconds} 秒`
@@ -91,38 +137,91 @@ function formatDuration(value: number) {
   return remainingSeconds ? `${minutes} 分 ${remainingSeconds} 秒` : `${minutes} 分钟`
 }
 
+function isHttpUrl(value: string) {
+  try {
+    const parsed = new URL(value.trim())
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 export default function StudioDashboard() {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null)
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null)
   const [moments, setMoments] = useState<Moment[]>([])
+  const [days, setDays] = useState<DaysRange>(30)
+  const [analyticsLoading, setAnalyticsLoading] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
   const [pageError, setPageError] = useState('')
   const [authError, setAuthError] = useState('')
+  const [notice, setNotice] = useState('')
 
-  const refreshData = useCallback(async () => {
-    const [analyticsResponse, momentsResponse] = await Promise.all([
-      fetch('/api/admin/analytics?days=30', { cache: 'no-store' }),
-      fetch('/api/moments?scope=owner', { cache: 'no-store' }),
-    ])
-    const [analyticsPayload, momentsPayload] = await Promise.all([
-      analyticsResponse.json(),
-      momentsResponse.json(),
-    ])
+  const composerRef = useRef<HTMLTextAreaElement>(null)
+  const noticeTimerRef = useRef<number | null>(null)
+  const analyticsReqIdRef = useRef(0)
 
-    if (analyticsResponse.status === 401 || momentsResponse.status === 401) {
-      setAuthenticated(false)
-      return
+  const showNotice = useCallback((message: string) => {
+    setNotice(message)
+    if (noticeTimerRef.current) {
+      window.clearTimeout(noticeTimerRef.current)
     }
-    if (!analyticsResponse.ok) {
-      throw new Error(errorMessage(analyticsPayload, '暂时无法读取访问统计。'))
-    }
-    if (!momentsResponse.ok) {
-      throw new Error(errorMessage(momentsPayload, '暂时无法读取片刻。'))
-    }
-
-    setPageError('')
-    setAnalytics(analyticsPayload)
-    setMoments(momentsPayload.moments)
+    noticeTimerRef.current = window.setTimeout(() => {
+      setNotice('')
+    }, 3600)
   }, [])
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current)
+    }
+  }, [])
+
+  const fetchAnalytics = useCallback(async (targetDays: DaysRange) => {
+    const response = await fetch(`/api/admin/analytics?days=${targetDays}`, { cache: 'no-store' })
+    const payload = await response.json()
+    if (response.status === 401) {
+      setAuthenticated(false)
+      return null
+    }
+    if (!response.ok) {
+      throw new Error(errorMessage(payload, '暂时无法读取访问统计。'))
+    }
+    return payload as AnalyticsData
+  }, [])
+
+  const fetchMoments = useCallback(async () => {
+    const response = await fetch('/api/moments?scope=owner', { cache: 'no-store' })
+    const payload = await response.json()
+    if (response.status === 401) {
+      setAuthenticated(false)
+      return null
+    }
+    if (!response.ok) {
+      throw new Error(errorMessage(payload, '暂时无法读取片刻。'))
+    }
+    return payload.moments as Moment[]
+  }, [])
+
+  const refreshData = useCallback(
+    async (targetDays: DaysRange) => {
+      const reqId = ++analyticsReqIdRef.current
+      const [analyticsPayload, momentsPayload] = await Promise.all([
+        fetchAnalytics(targetDays),
+        fetchMoments(),
+      ])
+      if (analyticsPayload === null || momentsPayload === null) return
+      if (reqId !== analyticsReqIdRef.current) return
+
+      setPageError('')
+      setAnalytics(analyticsPayload)
+      setMoments(momentsPayload)
+      setLastSyncedAt(new Date())
+    },
+    [fetchAnalytics, fetchMoments]
+  )
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -138,9 +237,9 @@ export default function StudioDashboard() {
         setAuthenticated(Boolean(payload.authenticated))
         if (payload.authenticated) {
           try {
-            await refreshData()
-          } catch (error) {
-            setPageError(error instanceof Error ? error.message : '工作台暂时无法载入。')
+            await refreshData(30)
+          } catch (err) {
+            setPageError(err instanceof Error ? err.message : '工作台暂时无法载入。')
           }
         }
       })
@@ -150,22 +249,81 @@ export default function StudioDashboard() {
       })
   }, [refreshData])
 
+  async function handleDaysChange(nextDays: DaysRange) {
+    if (nextDays === days) return
+    setDays(nextDays)
+    setAnalyticsLoading(true)
+    const reqId = ++analyticsReqIdRef.current
+    try {
+      const payload = await fetchAnalytics(nextDays)
+      if (payload && reqId === analyticsReqIdRef.current) {
+        setPageError('')
+        setAnalytics(payload)
+        setLastSyncedAt(new Date())
+      }
+    } catch (err) {
+      if (reqId === analyticsReqIdRef.current) {
+        setPageError(err instanceof Error ? err.message : '统计周期切换失败。')
+      }
+    } finally {
+      if (reqId === analyticsReqIdRef.current) {
+        setAnalyticsLoading(false)
+      }
+    }
+  }
+
+  async function handleManualRefresh() {
+    if (refreshing) return
+    setRefreshing(true)
+    try {
+      await refreshData(days)
+      showNotice('数据已更新至最新状态')
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : '刷新失败。')
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
   async function logout() {
+    if (loggingOut) return
+    setLoggingOut(true)
     try {
       const result = await fetch('/api/auth/logout', { method: 'POST' })
       if (!result.ok) throw new Error('退出失败')
     } catch {
       setPageError('退出失败，请重试。')
+      setLoggingOut(false)
       return
     }
+    setLoggingOut(false)
     setAuthError('')
+    setNotice('')
     setAuthenticated(false)
     setAnalytics(null)
     setMoments([])
   }
 
+  async function handleDeleteMoment(id: string) {
+    const response = await fetch(`/api/moments?id=${id}`, { method: 'DELETE' })
+    const payload = await response.json()
+    if (!response.ok) {
+      throw new Error(errorMessage(payload, '删除失败。'))
+    }
+    setMoments((prev) => prev.filter((item) => item.id !== id))
+    showNotice('已删除该条片刻')
+    refreshData(days).catch(() => setPageError('片刻已删除，但同步列表失败，请稍后刷新。'))
+  }
+
+  function focusComposer() {
+    const textarea = composerRef.current
+    if (!textarea) return
+    textarea.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    window.setTimeout(() => textarea.focus(), 220)
+  }
+
   if (authenticated === null) {
-    return <p className="studio-state">正在打开工作台…</p>
+    return <StudioSkeleton />
   }
 
   if (!authenticated) {
@@ -194,152 +352,301 @@ export default function StudioDashboard() {
 
   return (
     <div className="studio-workspace">
-      <div className="studio-heading">
+      <header className="studio-heading">
         <div>
           <div className="studio-kicker">
             <span className="studio-status-dot" />
-            只有你能看到
+            <span>只有你能看到</span>
+            {lastSyncedAt && (
+              <span className="studio-sync-time">· {formatSyncTime(lastSyncedAt)} 已同步</span>
+            )}
           </div>
           <h2>工作台</h2>
           <p>写一条片刻，或者看看读者最近在哪里停留。</p>
         </div>
         <div className="studio-heading-actions">
+          <Link className="studio-secondary" href="/moments">
+            <span>查看公开片刻</span>
+            <svg viewBox="0 0 20 20" aria-hidden="true" className="studio-btn-icon">
+              <path d="M11 4h5v5M16 4l-7 7" />
+              <path d="M14 11v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4" />
+            </svg>
+          </Link>
           <button
-            className="studio-secondary"
+            className={`studio-secondary${refreshing ? ' is-spinning' : ''}`}
             type="button"
-            onClick={() =>
-              refreshData().catch((error) =>
-                setPageError(error instanceof Error ? error.message : '刷新失败。')
-              )
-            }
+            disabled={refreshing}
+            onClick={handleManualRefresh}
           >
-            刷新数据
+            <svg viewBox="0 0 20 20" aria-hidden="true" className="studio-btn-icon">
+              <path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6L16.5 7.3" />
+              <path d="M16.5 3.5v3.8h-3.8" />
+            </svg>
+            <span>{refreshing ? '刷新中…' : '刷新数据'}</span>
           </button>
-          <button className="studio-secondary" type="button" onClick={logout}>
-            退出登录
+          <button
+            className="studio-secondary studio-logout-btn"
+            type="button"
+            disabled={loggingOut}
+            onClick={logout}
+          >
+            {loggingOut ? '退出中…' : '退出登录'}
           </button>
         </div>
-      </div>
+      </header>
 
       {pageError && (
-        <p className="studio-error" role="alert">
-          {pageError}
-        </p>
+        <div className="studio-banner studio-error" role="alert">
+          <span>{pageError}</span>
+          <button
+            type="button"
+            className="studio-banner-close"
+            aria-label="关闭提示"
+            onClick={() => setPageError('')}
+          >
+            ×
+          </button>
+        </div>
       )}
+
+      {notice && (
+        <div className="studio-banner studio-notice" role="status" aria-live="polite">
+          <span className="studio-notice-dot" aria-hidden="true" />
+          <span>{notice}</span>
+          <button
+            type="button"
+            className="studio-banner-close"
+            aria-label="关闭提示"
+            onClick={() => setNotice('')}
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      <AnalyticsOverview
+        data={analytics}
+        days={days}
+        loading={analyticsLoading}
+        onChangeDays={handleDaysChange}
+      />
 
       <div className="studio-columns">
         <section className="studio-panel studio-compose">
           <div className="studio-panel-heading">
             <div>
               <h3>写一条片刻</h3>
-              <p>可以只写一句，也可以附上一张分享卡片。</p>
+              <p>可以只写一句，也可以附上一张书影音或链接卡片。</p>
             </div>
           </div>
           <MomentComposer
-            onSaved={async () => {
+            textareaRef={composerRef}
+            onSaved={async (visibility) => {
               setPageError('')
-              await refreshData()
+              showNotice(visibility === 'private' ? '已私密记录下来' : '片刻已公开发布')
+              await refreshData(days)
             }}
             onError={setPageError}
           />
         </section>
 
-        <section className="studio-panel studio-analytics">
-          <div className="studio-panel-heading">
-            <div>
-              <h3>最近 30 天</h3>
-              <p>只记录匿名访客编号、页面、点击和可见停留时间。</p>
-            </div>
-          </div>
-          {analytics ? (
-            <AnalyticsSummary data={analytics} />
-          ) : (
-            <p className="studio-state">统计载入中…</p>
-          )}
-        </section>
+        <PopularPagesPanel data={analytics} days={days} loading={analyticsLoading} />
       </div>
 
-      <section className="studio-panel studio-recent">
-        <div className="studio-panel-heading">
-          <div>
-            <h3>最近的片刻</h3>
-            <p>私密内容仅在这个工作台里显示。</p>
-          </div>
-        </div>
-        {moments.length ? (
-          <ul className="studio-moment-list">
-            {moments.map((moment) => (
-              <li key={moment.id}>
-                <div>
-                  <span className={`studio-visibility ${moment.visibility}`}>
-                    {moment.visibility === 'public' ? '公开' : '仅自己'}
-                  </span>
-                  <span>{formatTime(moment.created_at)}</span>
-                </div>
-                <p>{moment.body || moment.attachment_title || '没有正文的分享卡片'}</p>
-                <button
-                  className="studio-delete"
-                  type="button"
-                  onClick={async () => {
-                    if (!window.confirm('删除这条片刻？')) return
-                    const response = await fetch(`/api/moments?id=${moment.id}`, {
-                      method: 'DELETE',
-                    })
-                    const payload = await response.json()
-                    if (!response.ok) {
-                      setPageError(errorMessage(payload, '删除失败。'))
-                      return
-                    }
-                    await refreshData().catch(() => setPageError('片刻已删除，请刷新列表。'))
-                  }}
-                >
-                  删除
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="studio-state">还没有片刻。</p>
-        )}
-      </section>
+      <RecentMomentsPanel
+        moments={moments}
+        onDelete={handleDeleteMoment}
+        onError={setPageError}
+        onStartWriting={focusComposer}
+      />
 
-      <section className="studio-panel studio-events">
-        <div className="studio-panel-heading">
-          <div>
-            <h3>最近的访客动作</h3>
-            <p>访客无需登录，系统不采集 IP 地址或邮箱内容。</p>
-          </div>
-        </div>
-        {analytics?.events.length ? (
-          <div className="studio-event-list">
-            {analytics.events.map((event) => (
-              <article key={event.id}>
-                <span className="studio-event-type">{eventLabels[event.event_type]}</span>
-                <span className="studio-visitor">访客 {event.visitor_id.slice(0, 8)}</span>
-                <span className="studio-event-detail">
-                  {event.event_type === 'page_time'
-                    ? `${event.path} · ${formatDuration(event.duration_ms || 0)}`
-                    : event.target
-                      ? `${event.path} · ${event.target}`
-                      : event.path}
-                </span>
-                <time dateTime={event.created_at}>{formatTime(event.created_at)}</time>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <p className="studio-state">还没有访客记录。</p>
-        )}
-      </section>
+      <RecentEventsPanel events={analytics?.events ?? []} days={days} loading={!analytics} />
     </div>
   )
 }
 
+function StudioSkeleton() {
+  return (
+    <div className="studio-workspace studio-skeleton" aria-busy="true" aria-label="正在打开工作台">
+      <div className="studio-heading">
+        <div>
+          <div className="studio-skel-line w-28" />
+          <div className="studio-skel-title" />
+          <div className="studio-skel-line w-64" />
+        </div>
+      </div>
+      <div className="studio-panel">
+        <div className="studio-kpi-grid">
+          {Array.from({ length: 5 }).map((_, index) => (
+            <div className="studio-kpi studio-skel-card" key={index} />
+          ))}
+        </div>
+      </div>
+      <div className="studio-columns">
+        <div className="studio-panel studio-skel-block" />
+        <div className="studio-panel studio-skel-block" />
+      </div>
+    </div>
+  )
+}
+
+function AnalyticsOverview({
+  data,
+  days,
+  loading,
+  onChangeDays,
+}: {
+  data: AnalyticsData | null
+  days: DaysRange
+  loading: boolean
+  onChangeDays: (days: DaysRange) => void
+}) {
+  const kpiItems = data
+    ? [
+        {
+          label: '独立访客',
+          value: data.summary.visitors.toLocaleString('zh-CN'),
+          tone: 'mint',
+        },
+        {
+          label: '页面浏览',
+          value: data.summary.page_views.toLocaleString('zh-CN'),
+          tone: 'accent',
+        },
+        {
+          label: '点击动作',
+          value: data.summary.clicks.toLocaleString('zh-CN'),
+          tone: 'peach',
+        },
+        {
+          label: '订阅提交',
+          value: data.summary.subscriptions.toLocaleString('zh-CN'),
+          tone: 'berry',
+        },
+        {
+          label: '平均停留',
+          value: formatDuration(data.summary.average_page_time_ms),
+          tone: 'neutral',
+        },
+      ]
+    : null
+
+  return (
+    <section className="studio-panel studio-overview">
+      <div className="studio-panel-heading">
+        <div>
+          <h3>最近 {days} 天概览</h3>
+          <p>仅记录匿名访客编号、页面浏览、点击和可见停留时间。</p>
+        </div>
+        <div className="studio-segmented" role="group" aria-label="统计时间范围">
+          {daysOptions.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className="studio-seg-btn"
+              aria-pressed={days === option.value}
+              disabled={loading}
+              onClick={() => onChangeDays(option.value)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {kpiItems ? (
+        <div className={`studio-kpi-grid${loading ? ' is-loading' : ''}`}>
+          {kpiItems.map((item) => (
+            <div className={`studio-kpi tone-${item.tone}`} key={item.label}>
+              <span className="studio-kpi-label">
+                <i className="studio-kpi-dot" aria-hidden="true" />
+                {item.label}
+              </span>
+              <strong>{item.value}</strong>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="studio-kpi-grid">
+          {Array.from({ length: 5 }).map((_, index) => (
+            <div className="studio-kpi studio-skel-card" key={index} />
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function PopularPagesPanel({
+  data,
+  days,
+  loading,
+}: {
+  data: AnalyticsData | null
+  days: DaysRange
+  loading: boolean
+}) {
+  const pages = data?.popularPages ?? []
+  const maxViews = pages.length ? Math.max(...pages.map((p) => p.views), 1) : 1
+  const totalViews = data?.summary.page_views ?? 0
+
+  return (
+    <section className={`studio-panel studio-popular${loading ? ' is-loading' : ''}`}>
+      <div className="studio-panel-heading">
+        <div>
+          <h3>常看的页面</h3>
+          <p>最近 {days} 天浏览量最高的路径。</p>
+        </div>
+        {totalViews > 0 && (
+          <span className="studio-panel-badge">{totalViews.toLocaleString('zh-CN')} 次浏览</span>
+        )}
+      </div>
+
+      {!data ? (
+        <p className="studio-state">统计载入中…</p>
+      ) : pages.length ? (
+        <ol className="studio-page-rank">
+          {pages.map((page, index) => {
+            const widthPercent = Math.max(8, Math.round((page.views / maxViews) * 100))
+            const sharePercent = totalViews > 0 ? Math.round((page.views / totalViews) * 100) : 0
+            return (
+              <li key={page.path}>
+                <Link href={page.path} className="studio-page-row">
+                  <span className={`studio-rank-num${index < 3 ? ' is-top' : ''}`}>
+                    {index + 1}
+                  </span>
+                  <span className="studio-page-main">
+                    <span className="studio-page-meta">
+                      <span className="studio-page-path" title={page.path}>
+                        {page.path}
+                      </span>
+                      <span className="studio-page-count">
+                        <strong>{page.views.toLocaleString('zh-CN')}</strong>
+                        {sharePercent > 0 && <small>{sharePercent}%</small>}
+                      </span>
+                    </span>
+                    <span className="studio-page-bar" aria-hidden="true">
+                      <span style={{ width: `${widthPercent}%` }} />
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            )
+          })}
+        </ol>
+      ) : (
+        <p className="studio-state">还没有页面浏览记录。</p>
+      )}
+    </section>
+  )
+}
+
 function MomentComposer({
+  textareaRef,
   onSaved,
   onError,
 }: {
-  onSaved: () => Promise<void>
+  textareaRef: React.RefObject<HTMLTextAreaElement>
+  onSaved: (visibility: Visibility) => Promise<void>
   onError: (message: string) => void
 }) {
   const [body, setBody] = useState('')
@@ -349,11 +656,34 @@ function MomentComposer({
   const [subtitle, setSubtitle] = useState('')
   const [url, setUrl] = useState('')
   const [imageUrl, setImageUrl] = useState('')
+  const [previewImgError, setPreviewImgError] = useState(false)
   const [visibility, setVisibility] = useState<Visibility>('public')
   const [saving, setSaving] = useState(false)
 
+  const formRef = useRef<HTMLFormElement>(null)
+
+  const trimmedBody = body.trim()
+  const trimmedTitle = title.trim()
+  const canSubmit = !saving && (Boolean(trimmedBody) || (withAttachment && Boolean(trimmedTitle)))
+  const remainingWarning = body.length >= MAX_BODY_LENGTH - 300
+  const activeOption = attachmentOptions.find((item) => item.value === type) ?? attachmentOptions[0]
+  const hasAttachmentDraft = Boolean(title || subtitle || url || imageUrl)
+
+  useEffect(() => {
+    setPreviewImgError(false)
+  }, [imageUrl])
+
+  function clearAttachmentFields() {
+    setTitle('')
+    setSubtitle('')
+    setUrl('')
+    setImageUrl('')
+    setPreviewImgError(false)
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!canSubmit) return
     onError('')
     setSaving(true)
 
@@ -373,13 +703,11 @@ function MomentComposer({
         return
       }
 
+      const savedVisibility = visibility
       setBody('')
       setWithAttachment(false)
-      setTitle('')
-      setSubtitle('')
-      setUrl('')
-      setImageUrl('')
-      await onSaved().catch(() => onError('片刻已保存，列表更新失败，请刷新。'))
+      clearAttachmentFields()
+      await onSaved(savedVisibility).catch(() => onError('片刻已保存，列表更新失败，请刷新。'))
     } catch {
       onError('网络连接失败，请稍后重试。')
     } finally {
@@ -387,132 +715,530 @@ function MomentComposer({
     }
   }
 
+  function handleTextareaKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && canSubmit) {
+      event.preventDefault()
+      formRef.current?.requestSubmit()
+    }
+  }
+
+  const validPreviewImage = imageUrl.trim() && isHttpUrl(imageUrl) && !previewImgError
+
   return (
-    <form className="studio-form" onSubmit={submit}>
-      <label>
-        <span>写点什么</span>
+    <form ref={formRef} className="studio-form" onSubmit={submit}>
+      <div className="studio-field">
+        <div className="studio-field-head">
+          <label htmlFor="studio-moment-body">写点什么</label>
+          <span className={`studio-char-count${remainingWarning ? ' is-warn' : ''}`}>
+            {body.length} / {MAX_BODY_LENGTH}
+          </span>
+        </div>
         <textarea
+          id="studio-moment-body"
+          ref={textareaRef}
           value={body}
           onChange={(event) => setBody(event.target.value)}
-          maxLength={3000}
+          onKeyDown={handleTextareaKeyDown}
+          maxLength={MAX_BODY_LENGTH}
           rows={5}
           placeholder="此刻，在想什么？"
         />
-      </label>
-      <label className="studio-toggle">
-        <input
-          type="checkbox"
-          checked={withAttachment}
-          onChange={(event) => setWithAttachment(event.target.checked)}
-        />
-        添加书影音或链接卡片
-      </label>
-      {withAttachment && (
-        <div className="studio-attachment-fields">
-          <label>
-            <span>卡片类型</span>
-            <select
-              value={type}
-              onChange={(event) => setType(event.target.value as AttachmentType)}
-            >
-              <option value="link">分享</option>
-              <option value="film">看过</option>
-              <option value="music">在听</option>
-              <option value="book">读过</option>
-            </select>
-          </label>
-          <label>
-            <span>标题</span>
-            <input
-              required={withAttachment}
-              value={title}
-              maxLength={160}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder="电影、专辑或链接名称"
-            />
-          </label>
-          <label>
-            <span>补充说明</span>
-            <input
-              value={subtitle}
-              maxLength={240}
-              onChange={(event) => setSubtitle(event.target.value)}
-              placeholder="导演、音乐人或一句注释"
-            />
-          </label>
-          <label>
-            <span>跳转链接</span>
-            <input
-              type="url"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder="https://…"
-            />
-          </label>
-          <label>
-            <span>封面图片地址</span>
-            <input
-              type="url"
-              value={imageUrl}
-              onChange={(event) => setImageUrl(event.target.value)}
-              placeholder="可选，填写公开图片地址"
-            />
-          </label>
-        </div>
-      )}
+      </div>
+
+      <div className="studio-attachment-box">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={withAttachment}
+          className={`studio-switch-row${withAttachment ? ' is-on' : ''}`}
+          onClick={() => setWithAttachment((prev) => !prev)}
+        >
+          <span className="studio-switch-copy">
+            <strong>附加书影音或链接卡片</strong>
+            <small>附带电影、音乐、书籍或外部链接卡片</small>
+          </span>
+          <span className="studio-switch-track" aria-hidden="true">
+            <span className="studio-switch-thumb" />
+          </span>
+        </button>
+
+        {withAttachment && (
+          <div className="studio-attachment-fields">
+            <div className="studio-attachment-type-bar">
+              <div
+                className="studio-segmented studio-type-pills"
+                role="group"
+                aria-label="卡片类型"
+              >
+                {attachmentOptions.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className="studio-seg-btn"
+                    aria-pressed={type === option.value}
+                    onClick={() => setType(option.value)}
+                  >
+                    <AttachmentMiniIcon type={option.value} />
+                    <span>{option.label}</span>
+                  </button>
+                ))}
+              </div>
+              {hasAttachmentDraft && (
+                <button
+                  type="button"
+                  className="studio-text-action"
+                  onClick={clearAttachmentFields}
+                >
+                  清空卡片
+                </button>
+              )}
+            </div>
+
+            <div className="studio-field-grid">
+              <label>
+                <span>标题 *</span>
+                <input
+                  type="text"
+                  required={withAttachment}
+                  value={title}
+                  maxLength={160}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder={activeOption.placeholder}
+                />
+              </label>
+              <label>
+                <span>补充说明</span>
+                <input
+                  type="text"
+                  value={subtitle}
+                  maxLength={240}
+                  onChange={(event) => setSubtitle(event.target.value)}
+                  placeholder="导演、音乐人或一句注释"
+                />
+              </label>
+              <label>
+                <span>跳转链接</span>
+                <input
+                  type="url"
+                  value={url}
+                  onChange={(event) => setUrl(event.target.value)}
+                  placeholder="https://…"
+                />
+              </label>
+              <label>
+                <span>封面图片地址</span>
+                <input
+                  type="url"
+                  value={imageUrl}
+                  onChange={(event) => setImageUrl(event.target.value)}
+                  placeholder="可选，填写公开图片 URL"
+                />
+              </label>
+            </div>
+
+            {trimmedTitle && (
+              <div className="studio-preview-wrap">
+                <span className="studio-preview-label">卡片预览</span>
+                <div className={`moment-attachment studio-preview-card ${type}`}>
+                  {validPreviewImage ? (
+                    <Image
+                      unoptimized
+                      width={82}
+                      height={98}
+                      className="moment-attachment-image"
+                      src={imageUrl.trim()}
+                      alt=""
+                      onError={() => setPreviewImgError(true)}
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span className={`moment-attachment-mark ${type}`} aria-hidden="true">
+                      <AttachmentPreviewIcon type={type} />
+                    </span>
+                  )}
+                  <span className="moment-attachment-copy">
+                    <span className="moment-attachment-label">{attachmentLabels[type]}</span>
+                    <strong>{trimmedTitle}</strong>
+                    {subtitle.trim() && <span>{subtitle.trim()}</span>}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       <div className="studio-form-footer">
-        <label>
-          <span>可见范围</span>
-          <select
-            value={visibility}
-            onChange={(event) => setVisibility(event.target.value as Visibility)}
-          >
-            <option value="public">公开</option>
-            <option value="private">仅自己</option>
-          </select>
-        </label>
-        <button className="studio-primary" type="submit" disabled={saving}>
-          {saving ? '正在保存…' : visibility === 'private' ? '记录下来' : '发布片刻'}
+        <div className="studio-visibility-control">
+          <div className="studio-segmented" role="group" aria-label="可见范围">
+            <button
+              type="button"
+              className="studio-seg-btn"
+              aria-pressed={visibility === 'public'}
+              onClick={() => setVisibility('public')}
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true" className="studio-seg-icon">
+                <circle cx="10" cy="10" r="7" />
+                <path d="M3.5 10h13M10 3a10 10 0 0 1 0 14M10 3a10 10 0 0 0 0 14" />
+              </svg>
+              <span>公开</span>
+            </button>
+            <button
+              type="button"
+              className="studio-seg-btn"
+              aria-pressed={visibility === 'private'}
+              onClick={() => setVisibility('private')}
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true" className="studio-seg-icon">
+                <rect x="4.5" y="9" width="11" height="8" rx="2" />
+                <path d="M7 9V6.8a3 3 0 0 1 6 0V9" />
+              </svg>
+              <span>仅自己</span>
+            </button>
+          </div>
+          <span className="studio-shortcut-hint">Ctrl / ⌘ + Enter 快速发布</span>
+        </div>
+
+        <button className="studio-primary" type="submit" disabled={!canSubmit}>
+          {saving ? '正在保存…' : visibility === 'private' ? '私密记录' : '发布片刻'}
         </button>
       </div>
     </form>
   )
 }
 
-function AnalyticsSummary({ data }: { data: AnalyticsData }) {
-  const summaryItems = [
-    ['独立访客', data.summary.visitors.toLocaleString('zh-CN')],
-    ['页面浏览', data.summary.page_views.toLocaleString('zh-CN')],
-    ['点击动作', data.summary.clicks.toLocaleString('zh-CN')],
-    ['订阅提交', data.summary.subscriptions.toLocaleString('zh-CN')],
-  ]
+function RecentMomentsPanel({
+  moments,
+  onDelete,
+  onError,
+  onStartWriting,
+}: {
+  moments: Moment[]
+  onDelete: (id: string) => Promise<void>
+  onError: (message: string) => void
+  onStartWriting: () => void
+}) {
+  const [filter, setFilter] = useState<MomentFilter>('all')
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+
+  const counts = useMemo(() => {
+    let pub = 0
+    let priv = 0
+    for (const item of moments) {
+      if (item.visibility === 'public') pub += 1
+      else priv += 1
+    }
+    return { all: moments.length, public: pub, private: priv }
+  }, [moments])
+
+  const filteredMoments = useMemo(() => {
+    if (filter === 'all') return moments
+    return moments.filter((item) => item.visibility === filter)
+  }, [filter, moments])
+
+  async function confirmDelete(id: string) {
+    if (deletingId) return
+    setDeletingId(id)
+    try {
+      await onDelete(id)
+      setConfirmingId(null)
+    } catch (err) {
+      onError(err instanceof Error ? err.message : '删除失败。')
+    } finally {
+      setDeletingId(null)
+    }
+  }
 
   return (
-    <>
-      <div className="studio-metrics">
-        {summaryItems.map(([label, value]) => (
-          <div className="studio-metric" key={label}>
-            <span>{label}</span>
-            <strong>{value}</strong>
+    <section className="studio-panel studio-recent">
+      <div className="studio-panel-heading">
+        <div>
+          <h3>最近的片刻</h3>
+          <p>私密内容仅在这个工作台里显示。</p>
+        </div>
+        {moments.length > 0 && (
+          <div className="studio-segmented" role="group" aria-label="筛选片刻可见性">
+            {(
+              [
+                ['all', `全部 ${counts.all}`],
+                ['public', `公开 ${counts.public}`],
+                ['private', `仅自己 ${counts.private}`],
+              ] as Array<[MomentFilter, string]>
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className="studio-seg-btn"
+                aria-pressed={filter === value}
+                onClick={() => setFilter(value)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
-        ))}
-      </div>
-      <div className="studio-page-list">
-        <h4>常看的页面</h4>
-        {data.popularPages.length ? (
-          data.popularPages.map((page) => (
-            <div key={page.path}>
-              <span>{page.path}</span>
-              <strong>{page.views}</strong>
-            </div>
-          ))
-        ) : (
-          <p>还没有页面浏览记录。</p>
         )}
       </div>
-      <p className="studio-average">
-        平均可见停留时间 <strong>{formatDuration(data.summary.average_page_time_ms)}</strong>
-      </p>
-    </>
+
+      {filteredMoments.length ? (
+        <ul className="studio-moment-list">
+          {filteredMoments.map((moment) => {
+            const isConfirming = confirmingId === moment.id
+            const isDeleting = deletingId === moment.id
+            return (
+              <li key={moment.id} className={isConfirming ? 'is-confirming' : undefined}>
+                <div className="studio-moment-main">
+                  <div className="studio-moment-meta">
+                    <span className={`studio-visibility ${moment.visibility}`}>
+                      {moment.visibility === 'public' ? '公开' : '仅自己'}
+                    </span>
+                    {moment.attachment_type && (
+                      <span className="studio-attachment-tag">
+                        {attachmentLabels[moment.attachment_type]}
+                      </span>
+                    )}
+                    <time dateTime={moment.created_at}>{formatTime(moment.created_at)}</time>
+                  </div>
+                  {moment.body && <p className="studio-moment-body">{moment.body}</p>}
+                  {moment.attachment_title && (
+                    <div className="studio-moment-attachment-line">
+                      <strong>{moment.attachment_title}</strong>
+                      {moment.attachment_subtitle && <span>· {moment.attachment_subtitle}</span>}
+                    </div>
+                  )}
+                </div>
+                <div className="studio-moment-actions">
+                  {isConfirming ? (
+                    <>
+                      <button
+                        type="button"
+                        className="studio-confirm-delete"
+                        disabled={isDeleting}
+                        onClick={() => confirmDelete(moment.id)}
+                      >
+                        {isDeleting ? '删除中…' : '确认删除'}
+                      </button>
+                      <button
+                        type="button"
+                        className="studio-cancel-delete"
+                        disabled={isDeleting}
+                        onClick={() => setConfirmingId(null)}
+                      >
+                        取消
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      className="studio-delete"
+                      type="button"
+                      onClick={() => setConfirmingId(moment.id)}
+                    >
+                      删除
+                    </button>
+                  )}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      ) : moments.length === 0 ? (
+        <div className="studio-empty">
+          <p>还没有片刻，记下此刻的一个想法吧。</p>
+          <button type="button" className="studio-secondary" onClick={onStartWriting}>
+            去写第一条
+          </button>
+        </div>
+      ) : (
+        <p className="studio-state">当前筛选下还没有片刻。</p>
+      )}
+    </section>
+  )
+}
+
+function RecentEventsPanel({
+  events,
+  days,
+  loading,
+}: {
+  events: AnalyticsEvent[]
+  days: DaysRange
+  loading: boolean
+}) {
+  const [filter, setFilter] = useState<EventFilter>('all')
+  const [expanded, setExpanded] = useState(false)
+
+  const counts = useMemo(() => {
+    const map: Record<EventFilter, number> = {
+      all: events.length,
+      page_view: 0,
+      page_time: 0,
+      click: 0,
+      newsletter_submit: 0,
+    }
+    for (const item of events) {
+      map[item.event_type] += 1
+    }
+    return map
+  }, [events])
+
+  const filteredEvents = useMemo(() => {
+    if (filter === 'all') return events
+    return events.filter((event) => event.event_type === filter)
+  }, [events, filter])
+
+  const visibleEvents = expanded ? filteredEvents : filteredEvents.slice(0, INITIAL_EVENTS_COUNT)
+  const hiddenCount = filteredEvents.length - visibleEvents.length
+
+  return (
+    <section className="studio-panel studio-events">
+      <div className="studio-panel-heading">
+        <div>
+          <h3>最近的访客动作</h3>
+          <p>最近 {days} 天最多展示 100 条，访客无需登录，不采集 IP 地址或邮箱内容。</p>
+        </div>
+        {events.length > 0 && (
+          <div
+            className="studio-segmented studio-event-filters"
+            role="group"
+            aria-label="筛选访客动作类型"
+          >
+            {eventFilterOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className="studio-seg-btn"
+                aria-pressed={filter === option.value}
+                onClick={() => {
+                  setFilter(option.value)
+                  setExpanded(false)
+                }}
+              >
+                <span>{option.label}</span>
+                <small>{counts[option.value]}</small>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {loading ? (
+        <p className="studio-state">记录载入中…</p>
+      ) : visibleEvents.length ? (
+        <>
+          <div className="studio-event-list">
+            {visibleEvents.map((event) => (
+              <article key={event.id}>
+                <span className={`studio-event-badge is-${event.event_type}`}>
+                  {eventLabels[event.event_type]}
+                </span>
+                <span className="studio-visitor" title={`访客 ${event.visitor_id}`}>
+                  {event.visitor_id.slice(0, 8)}
+                </span>
+                <span className="studio-event-detail">
+                  <Link href={event.path} className="studio-event-path">
+                    {event.path}
+                  </Link>
+                  {event.event_type === 'page_time' && (
+                    <span className="studio-event-extra">
+                      · {formatDuration(event.duration_ms || 0)}
+                    </span>
+                  )}
+                  {event.event_type !== 'page_time' && event.target && (
+                    <span className="studio-event-extra">· {event.target}</span>
+                  )}
+                </span>
+                <time dateTime={event.created_at}>{formatTime(event.created_at)}</time>
+              </article>
+            ))}
+          </div>
+          {(hiddenCount > 0 || (expanded && filteredEvents.length > INITIAL_EVENTS_COUNT)) && (
+            <div className="studio-list-more">
+              <button
+                type="button"
+                className="studio-secondary"
+                onClick={() => setExpanded((prev) => !prev)}
+              >
+                {expanded
+                  ? '收起记录'
+                  : `展开其余 ${hiddenCount} 条记录（共 ${filteredEvents.length} 条）`}
+              </button>
+            </div>
+          )}
+        </>
+      ) : (
+        <p className="studio-state">
+          {events.length === 0 ? '还没有访客记录。' : '该分类下暂无访客记录。'}
+        </p>
+      )}
+    </section>
+  )
+}
+
+function AttachmentMiniIcon({ type }: { type: AttachmentType }) {
+  if (type === 'film') {
+    return (
+      <svg viewBox="0 0 20 20" aria-hidden="true" className="studio-seg-icon">
+        <rect x="3" y="5" width="14" height="10" rx="2" />
+        <path d="M8.5 8v4l3.5-2z" />
+      </svg>
+    )
+  }
+  if (type === 'music') {
+    return (
+      <svg viewBox="0 0 20 20" aria-hidden="true" className="studio-seg-icon">
+        <path d="M8 14.5V6l8-1.8v8.5" />
+        <circle cx="6.2" cy="14.5" r="1.8" />
+        <circle cx="14.2" cy="12.8" r="1.8" />
+      </svg>
+    )
+  }
+  if (type === 'book') {
+    return (
+      <svg viewBox="0 0 20 20" aria-hidden="true" className="studio-seg-icon">
+        <path d="M10 5.5C8 4.2 5.4 4 3 4.7v10.5c2.4-.7 5-.5 7 .8 2-1.3 4.6-1.5 7-.8V4.7c-2.4-.7-5-.5-7 .8Z" />
+        <path d="M10 5.5v10.5" />
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden="true" className="studio-seg-icon">
+      <path d="M8 12 12 8" />
+      <path d="M7.5 14.2 6 15.7a3 3 0 0 1-4.2-4.2L4.8 8.5a3 3 0 0 1 4.2 0" />
+      <path d="m12.5 5.8 1.5-1.5a3 3 0 1 1 4.2 4.2l-3 3a3 3 0 0 1-4.2 0" />
+    </svg>
+  )
+}
+
+function AttachmentPreviewIcon({ type }: { type: AttachmentType }) {
+  if (type === 'film') {
+    return (
+      <svg viewBox="0 0 32 32">
+        <path d="M5 9.5h22v17H5z" />
+        <path d="m5 9.5 4-5 7 5 4-5 7 5" />
+        <path d="M12 15v6l6-3z" />
+      </svg>
+    )
+  }
+  if (type === 'music') {
+    return (
+      <svg viewBox="0 0 32 32">
+        <path d="M19 6v17.2a4.2 4.2 0 1 1-2.5-3.8V10l10-2v12.2a4.2 4.2 0 1 1-2.5-3.8V6.5z" />
+      </svg>
+    )
+  }
+  if (type === 'book') {
+    return (
+      <svg viewBox="0 0 32 32">
+        <path d="M16 9.3c-3.2-2.7-7.3-3.2-11-2.2v17c3.8-1 7.8-.5 11 2.2 3.2-2.7 7.2-3.2 11-2.2v-17c-3.7-1-7.8-.5-11 2.2z" />
+        <path d="M16 9.5v16.7" />
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 32 32">
+      <path d="M12 20 20 12" />
+      <path d="M10.2 22.4 8 24.6a5 5 0 0 1-7-7l6-6a5 5 0 0 1 7.1 0" transform="translate(3 0)" />
+      <path d="m21.8 9.6 2.2-2.2a5 5 0 0 1 7 7l-6 6a5 5 0 0 1-7.1 0" transform="translate(-3 0)" />
+    </svg>
   )
 }
