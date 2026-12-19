@@ -7,9 +7,96 @@ export const dynamic = 'force-dynamic'
 
 const attachmentTypes = new Set(['film', 'music', 'book', 'link'])
 const visibilityValues = new Set(['public', 'private'])
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+type ParsedAttachment = {
+  type: string
+  title: string
+  subtitle: string | null
+  url: string | null
+  imageUrl: string | null
+}
+
+type ParsedMomentInput = {
+  body: string
+  visibility: string
+  attachment: ParsedAttachment | null
+}
 
 function databaseUnavailable() {
   return NextResponse.json({ error: '片刻服务尚未配置数据库。' }, { status: 503 })
+}
+
+function isValidUuid(id: unknown): id is string {
+  return typeof id === 'string' && uuidPattern.test(id)
+}
+
+function parseMomentInput(
+  payload: Record<string, unknown>
+): { data: ParsedMomentInput } | { error: NextResponse } {
+  const body = typeof payload.body === 'string' ? payload.body.trim() : ''
+  if (body.length > 3000) {
+    return { error: NextResponse.json({ error: '正文最多 3000 个字符。' }, { status: 400 }) }
+  }
+
+  let attachment: ParsedAttachment | null = null
+
+  if (payload.attachment !== undefined && payload.attachment !== null) {
+    if (!isPlainObject(payload.attachment)) {
+      return { error: NextResponse.json({ error: '分享卡片格式不正确。' }, { status: 400 }) }
+    }
+
+    const { type, title, subtitle, url, imageUrl } = payload.attachment
+    if (
+      typeof type !== 'string' ||
+      !attachmentTypes.has(type) ||
+      typeof title !== 'string' ||
+      !title.trim() ||
+      title.trim().length > 160
+    ) {
+      return {
+        error: NextResponse.json({ error: '请填写有效的卡片类型和标题。' }, { status: 400 }),
+      }
+    }
+
+    const cleanUrl = url ? safeHttpUrl(url) : null
+    const cleanImageUrl = imageUrl ? safeHttpUrl(imageUrl) : null
+    if ((url && !cleanUrl) || (imageUrl && !cleanImageUrl)) {
+      return {
+        error: NextResponse.json(
+          { error: '链接和封面必须是有效的 HTTP 或 HTTPS 地址。' },
+          { status: 400 }
+        ),
+      }
+    }
+    if (subtitle !== undefined && subtitle !== null && typeof subtitle !== 'string') {
+      return { error: NextResponse.json({ error: '卡片说明格式不正确。' }, { status: 400 }) }
+    }
+    if (typeof subtitle === 'string' && subtitle.trim().length > 240) {
+      return { error: NextResponse.json({ error: '卡片说明最多 240 个字符。' }, { status: 400 }) }
+    }
+
+    attachment = {
+      type,
+      title: title.trim(),
+      subtitle: typeof subtitle === 'string' ? subtitle.trim() || null : null,
+      url: cleanUrl,
+      imageUrl: cleanImageUrl,
+    }
+  }
+
+  if (!body && !attachment) {
+    return {
+      error: NextResponse.json({ error: '写点正文或添加一张分享卡片。' }, { status: 400 }),
+    }
+  }
+
+  const visibility = payload.visibility
+  if (typeof visibility !== 'string' || !visibilityValues.has(visibility)) {
+    return { error: NextResponse.json({ error: '请确认片刻的可见范围。' }, { status: 400 }) }
+  }
+
+  return { data: { body, visibility, attachment } }
 }
 
 export async function GET(request: Request) {
@@ -54,67 +141,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: '片刻内容格式不正确。' }, { status: 400 })
   }
 
-  const body = typeof payload.body === 'string' ? payload.body.trim() : ''
-  if (body.length > 3000) {
-    return NextResponse.json({ error: '正文最多 3000 个字符。' }, { status: 400 })
-  }
-
-  let attachment: {
-    type: string
-    title: string
-    subtitle: string | null
-    url: string | null
-    imageUrl: string | null
-  } | null = null
-
-  if (payload.attachment !== undefined && payload.attachment !== null) {
-    if (!isPlainObject(payload.attachment)) {
-      return NextResponse.json({ error: '分享卡片格式不正确。' }, { status: 400 })
-    }
-
-    const { type, title, subtitle, url, imageUrl } = payload.attachment
-    if (
-      typeof type !== 'string' ||
-      !attachmentTypes.has(type) ||
-      typeof title !== 'string' ||
-      !title.trim() ||
-      title.trim().length > 160
-    ) {
-      return NextResponse.json({ error: '请填写有效的卡片类型和标题。' }, { status: 400 })
-    }
-
-    const cleanUrl = url ? safeHttpUrl(url) : null
-    const cleanImageUrl = imageUrl ? safeHttpUrl(imageUrl) : null
-    if ((url && !cleanUrl) || (imageUrl && !cleanImageUrl)) {
-      return NextResponse.json(
-        { error: '链接和封面必须是有效的 HTTP 或 HTTPS 地址。' },
-        { status: 400 }
-      )
-    }
-    if (subtitle !== undefined && subtitle !== null && typeof subtitle !== 'string') {
-      return NextResponse.json({ error: '卡片说明格式不正确。' }, { status: 400 })
-    }
-    if (typeof subtitle === 'string' && subtitle.trim().length > 240) {
-      return NextResponse.json({ error: '卡片说明最多 240 个字符。' }, { status: 400 })
-    }
-
-    attachment = {
-      type,
-      title: title.trim(),
-      subtitle: typeof subtitle === 'string' ? subtitle.trim() || null : null,
-      url: cleanUrl,
-      imageUrl: cleanImageUrl,
-    }
-  }
-
-  if (!body && !attachment) {
-    return NextResponse.json({ error: '写点正文或添加一张分享卡片。' }, { status: 400 })
-  }
-
-  const visibility = payload.visibility
-  if (typeof visibility !== 'string' || !visibilityValues.has(visibility)) {
-    return NextResponse.json({ error: '请确认片刻的可见范围。' }, { status: 400 })
-  }
+  const parsedInput = parseMomentInput(payload)
+  if ('error' in parsedInput) return parsedInput.error
+  const { body, visibility, attachment } = parsedInput.data
 
   try {
     const [moment] = await database`
@@ -153,6 +182,63 @@ export async function POST(request: Request) {
   }
 }
 
+export async function PATCH(request: Request) {
+  const error = await requireAdmin()
+  if (error) return error
+  if (!isSameOrigin(request)) return new NextResponse(null, { status: 403 })
+  if (!database) return databaseUnavailable()
+
+  let payload: Record<string, unknown>
+  try {
+    const parsed = await request.json()
+    if (!isPlainObject(parsed)) {
+      return NextResponse.json({ error: '片刻内容格式不正确。' }, { status: 400 })
+    }
+    payload = parsed
+  } catch {
+    return NextResponse.json({ error: '片刻内容格式不正确。' }, { status: 400 })
+  }
+
+  const id = payload.id ?? new URL(request.url).searchParams.get('id')
+  if (!isValidUuid(id)) {
+    return NextResponse.json({ error: '片刻编号不正确。' }, { status: 400 })
+  }
+
+  const parsedInput = parseMomentInput(payload)
+  if ('error' in parsedInput) return parsedInput.error
+  const { body, visibility, attachment } = parsedInput.data
+
+  try {
+    const updated = await database`
+      UPDATE moments
+      SET
+        body = ${body},
+        attachment_type = ${attachment?.type ?? null},
+        attachment_title = ${attachment?.title ?? null},
+        attachment_subtitle = ${attachment?.subtitle ?? null},
+        attachment_url = ${attachment?.url ?? null},
+        attachment_image_url = ${attachment?.imageUrl ?? null},
+        visibility = ${visibility}
+      WHERE id = ${id}::uuid
+      RETURNING
+        id::text,
+        body,
+        attachment_type,
+        attachment_title,
+        attachment_subtitle,
+        attachment_url,
+        attachment_image_url,
+        visibility,
+        created_at::text
+    `
+    return updated.length
+      ? NextResponse.json({ moment: updated[0] })
+      : NextResponse.json({ error: '这条片刻已经不存在。' }, { status: 404 })
+  } catch {
+    return NextResponse.json({ error: '更新失败，请稍后重试。' }, { status: 503 })
+  }
+}
+
 export async function DELETE(request: Request) {
   const error = await requireAdmin()
   if (error) return error
@@ -160,10 +246,7 @@ export async function DELETE(request: Request) {
   if (!database) return databaseUnavailable()
 
   const id = new URL(request.url).searchParams.get('id')
-  if (
-    !id ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)
-  ) {
+  if (!isValidUuid(id)) {
     return NextResponse.json({ error: '片刻编号不正确。' }, { status: 400 })
   }
 

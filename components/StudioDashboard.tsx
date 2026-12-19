@@ -158,6 +158,7 @@ export default function StudioDashboard() {
   const [pageError, setPageError] = useState('')
   const [authError, setAuthError] = useState('')
   const [notice, setNotice] = useState('')
+  const [editingMoment, setEditingMoment] = useState<Moment | null>(null)
 
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const noticeTimerRef = useRef<number | null>(null)
@@ -299,6 +300,7 @@ export default function StudioDashboard() {
     setLoggingOut(false)
     setAuthError('')
     setNotice('')
+    setEditingMoment(null)
     setAuthenticated(false)
     setAnalytics(null)
     setMoments([])
@@ -311,15 +313,28 @@ export default function StudioDashboard() {
       throw new Error(errorMessage(payload, '删除失败。'))
     }
     setMoments((prev) => prev.filter((item) => item.id !== id))
+    setEditingMoment((prev) => (prev?.id === id ? null : prev))
     showNotice('已删除该条片刻')
     refreshData(days).catch(() => setPageError('片刻已删除，但同步列表失败，请稍后刷新。'))
   }
 
-  function focusComposer() {
+  function focusComposer(moveCursorToEnd = false) {
     const textarea = composerRef.current
     if (!textarea) return
     textarea.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    window.setTimeout(() => textarea.focus(), 220)
+    window.setTimeout(() => {
+      textarea.focus()
+      if (moveCursorToEnd) {
+        const len = textarea.value.length
+        textarea.setSelectionRange(len, len)
+      }
+    }, 220)
+  }
+
+  function handleStartEdit(moment: Moment) {
+    setPageError('')
+    setEditingMoment(moment)
+    focusComposer(true)
   }
 
   if (authenticated === null) {
@@ -432,18 +447,41 @@ export default function StudioDashboard() {
       />
 
       <div className="studio-columns">
-        <section className="studio-panel studio-compose">
+        <section className={`studio-panel studio-compose${editingMoment ? ' is-editing' : ''}`}>
           <div className="studio-panel-heading">
             <div>
-              <h3>写一条片刻</h3>
-              <p>可以只写一句，也可以附上一张书影音或链接卡片。</p>
+              <h3>{editingMoment ? '编辑片刻' : '写一条片刻'}</h3>
+              <p>
+                {editingMoment
+                  ? `正在修改 ${formatTime(editingMoment.created_at)} 的片刻，保存后保留原发布时间。`
+                  : '可以只写一句，也可以附上一张书影音或链接卡片。'}
+              </p>
             </div>
+            {editingMoment && (
+              <button
+                type="button"
+                className="studio-secondary studio-cancel-edit-btn"
+                onClick={() => setEditingMoment(null)}
+              >
+                取消编辑
+              </button>
+            )}
           </div>
           <MomentComposer
             textareaRef={composerRef}
-            onSaved={async (visibility) => {
+            editingMoment={editingMoment}
+            onCancelEdit={() => setEditingMoment(null)}
+            onSaved={async (mode, visibility, savedMoment) => {
               setPageError('')
-              showNotice(visibility === 'private' ? '已私密记录下来' : '片刻已公开发布')
+              if (mode === 'update' && savedMoment) {
+                setMoments((prev) =>
+                  prev.map((item) => (item.id === savedMoment.id ? savedMoment : item))
+                )
+                setEditingMoment(null)
+                showNotice('已保存片刻修改')
+              } else {
+                showNotice(visibility === 'private' ? '已私密记录下来' : '片刻已公开发布')
+              }
               await refreshData(days)
             }}
             onError={setPageError}
@@ -455,9 +493,12 @@ export default function StudioDashboard() {
 
       <RecentMomentsPanel
         moments={moments}
+        editingId={editingMoment?.id ?? null}
+        onEdit={handleStartEdit}
+        onCancelEdit={() => setEditingMoment(null)}
         onDelete={handleDeleteMoment}
         onError={setPageError}
-        onStartWriting={focusComposer}
+        onStartWriting={() => focusComposer(false)}
       />
 
       <RecentEventsPanel events={analytics?.events ?? []} days={days} loading={!analytics} />
@@ -642,11 +683,15 @@ function PopularPagesPanel({
 
 function MomentComposer({
   textareaRef,
+  editingMoment,
+  onCancelEdit,
   onSaved,
   onError,
 }: {
   textareaRef: React.RefObject<HTMLTextAreaElement>
-  onSaved: (visibility: Visibility) => Promise<void>
+  editingMoment: Moment | null
+  onCancelEdit: () => void
+  onSaved: (mode: 'create' | 'update', visibility: Visibility, moment?: Moment) => Promise<void>
   onError: (message: string) => void
 }) {
   const [body, setBody] = useState('')
@@ -661,6 +706,7 @@ function MomentComposer({
   const [saving, setSaving] = useState(false)
 
   const formRef = useRef<HTMLFormElement>(null)
+  const isEditing = Boolean(editingMoment)
 
   const trimmedBody = body.trim()
   const trimmedTitle = title.trim()
@@ -672,6 +718,31 @@ function MomentComposer({
   useEffect(() => {
     setPreviewImgError(false)
   }, [imageUrl])
+
+  useEffect(() => {
+    if (editingMoment) {
+      setBody(editingMoment.body)
+      const hasCard = Boolean(editingMoment.attachment_type && editingMoment.attachment_title)
+      setWithAttachment(hasCard)
+      setType(editingMoment.attachment_type ?? 'link')
+      setTitle(editingMoment.attachment_title ?? '')
+      setSubtitle(editingMoment.attachment_subtitle ?? '')
+      setUrl(editingMoment.attachment_url ?? '')
+      setImageUrl(editingMoment.attachment_image_url ?? '')
+      setVisibility(editingMoment.visibility)
+      setPreviewImgError(false)
+      return
+    }
+    setBody('')
+    setWithAttachment(false)
+    setType('link')
+    setTitle('')
+    setSubtitle('')
+    setUrl('')
+    setImageUrl('')
+    setVisibility('public')
+    setPreviewImgError(false)
+  }, [editingMoment])
 
   function clearAttachmentFields() {
     setTitle('')
@@ -688,26 +759,34 @@ function MomentComposer({
     setSaving(true)
 
     try {
+      const mode = editingMoment ? 'update' : 'create'
       const response = await fetch('/api/moments', {
-        method: 'POST',
+        method: editingMoment ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          id: editingMoment?.id,
           body,
           visibility,
-          attachment: withAttachment ? { type, title, subtitle, url, imageUrl } : undefined,
+          attachment: withAttachment ? { type, title, subtitle, url, imageUrl } : null,
         }),
       })
       const payload = await response.json()
       if (!response.ok) {
-        onError(errorMessage(payload, '保存失败，请稍后重试。'))
+        onError(
+          errorMessage(payload, editingMoment ? '更新失败，请稍后重试。' : '保存失败，请稍后重试。')
+        )
         return
       }
 
       const savedVisibility = visibility
-      setBody('')
-      setWithAttachment(false)
-      clearAttachmentFields()
-      await onSaved(savedVisibility).catch(() => onError('片刻已保存，列表更新失败，请刷新。'))
+      if (!editingMoment) {
+        setBody('')
+        setWithAttachment(false)
+        clearAttachmentFields()
+      }
+      await onSaved(mode, savedVisibility, payload.moment as Moment | undefined).catch(() =>
+        onError('片刻已保存，列表更新失败，请刷新。')
+      )
     } catch {
       onError('网络连接失败，请稍后重试。')
     } finally {
@@ -719,6 +798,9 @@ function MomentComposer({
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && canSubmit) {
       event.preventDefault()
       formRef.current?.requestSubmit()
+    } else if (event.key === 'Escape' && isEditing) {
+      event.preventDefault()
+      onCancelEdit()
     }
   }
 
@@ -896,11 +978,19 @@ function MomentComposer({
               <span>仅自己</span>
             </button>
           </div>
-          <span className="studio-shortcut-hint">Ctrl / ⌘ + Enter 快速发布</span>
+          <span className="studio-shortcut-hint">
+            {isEditing ? 'Ctrl / ⌘ + Enter 快速保存 · Esc 取消' : 'Ctrl / ⌘ + Enter 快速发布'}
+          </span>
         </div>
 
         <button className="studio-primary" type="submit" disabled={!canSubmit}>
-          {saving ? '正在保存…' : visibility === 'private' ? '私密记录' : '发布片刻'}
+          {saving
+            ? '正在保存…'
+            : isEditing
+              ? '保存修改'
+              : visibility === 'private'
+                ? '私密记录'
+                : '发布片刻'}
         </button>
       </div>
     </form>
@@ -909,11 +999,17 @@ function MomentComposer({
 
 function RecentMomentsPanel({
   moments,
+  editingId,
+  onEdit,
+  onCancelEdit,
   onDelete,
   onError,
   onStartWriting,
 }: {
   moments: Moment[]
+  editingId: string | null
+  onEdit: (moment: Moment) => void
+  onCancelEdit: () => void
   onDelete: (id: string) => Promise<void>
   onError: (message: string) => void
   onStartWriting: () => void
@@ -985,8 +1081,12 @@ function RecentMomentsPanel({
           {filteredMoments.map((moment) => {
             const isConfirming = confirmingId === moment.id
             const isDeleting = deletingId === moment.id
+            const isEditingRow = editingId === moment.id
             return (
-              <li key={moment.id} className={isConfirming ? 'is-confirming' : undefined}>
+              <li
+                key={moment.id}
+                className={isConfirming ? 'is-confirming' : isEditingRow ? 'is-editing' : undefined}
+              >
                 <div className="studio-moment-main">
                   <div className="studio-moment-meta">
                     <span className={`studio-visibility ${moment.visibility}`}>
@@ -997,6 +1097,7 @@ function RecentMomentsPanel({
                         {attachmentLabels[moment.attachment_type]}
                       </span>
                     )}
+                    {isEditingRow && <span className="studio-editing-tag">编辑中</span>}
                     <time dateTime={moment.created_at}>{formatTime(moment.created_at)}</time>
                   </div>
                   {moment.body && <p className="studio-moment-body">{moment.body}</p>}
@@ -1028,13 +1129,26 @@ function RecentMomentsPanel({
                       </button>
                     </>
                   ) : (
-                    <button
-                      className="studio-delete"
-                      type="button"
-                      onClick={() => setConfirmingId(moment.id)}
-                    >
-                      删除
-                    </button>
+                    <>
+                      <button
+                        className="studio-edit"
+                        type="button"
+                        onClick={() => {
+                          setConfirmingId(null)
+                          if (isEditingRow) onCancelEdit()
+                          else onEdit(moment)
+                        }}
+                      >
+                        {isEditingRow ? '取消编辑' : '编辑'}
+                      </button>
+                      <button
+                        className="studio-delete"
+                        type="button"
+                        onClick={() => setConfirmingId(moment.id)}
+                      >
+                        删除
+                      </button>
+                    </>
                   )}
                 </div>
               </li>

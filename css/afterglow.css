@@ -3229,6 +3229,20 @@ html:has(dialog[open]) {
 .studio-moment-list li.is-confirming {
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
+.studio-moment-list li.is-editing {
+  background: color-mix(in srgb, var(--mint) 9%, transparent);
+}
+.studio-compose.is-editing {
+  border-color: color-mix(in srgb, var(--mint) 48%, var(--line));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--mint) 12%, transparent),
+    0 10px 30px color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.studio-cancel-edit-btn {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+}
 .studio-moment-main {
   display: grid;
   gap: 7px;
@@ -3276,7 +3290,8 @@ html:has(dialog[open]) {
   white-space: nowrap;
 }
 .studio-visibility,
-.studio-attachment-tag {
+.studio-attachment-tag,
+.studio-editing-tag {
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
@@ -3296,12 +3311,17 @@ html:has(dialog[open]) {
   color: var(--body);
   background: var(--faint);
 }
+.studio-editing-tag {
+  color: var(--paper);
+  background: var(--link);
+}
 .studio-moment-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   padding-top: 2px;
 }
+.studio-edit,
 .studio-delete,
 .studio-cancel-delete,
 .studio-confirm-delete {
@@ -3311,9 +3331,14 @@ html:has(dialog[open]) {
   font-size: 12px;
   font-weight: 500;
 }
+.studio-edit,
 .studio-delete,
 .studio-cancel-delete {
   color: var(--muted);
+}
+.studio-edit:hover {
+  color: var(--link);
+  background: color-mix(in srgb, var(--mint) 14%, transparent);
 }
 .studio-delete:hover {
   color: var(--accent);
