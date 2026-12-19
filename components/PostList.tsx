@@ -1,19 +1,36 @@
 import type { CoreContent } from 'pliny/utils/contentlayer'
 import type { Blog } from 'contentlayer/generated'
+import Icon from './Icon'
 import Link from './Link'
 import Tag from './Tag'
 
-export type Entry = Pick<
-  CoreContent<Blog>,
-  'path' | 'date' | 'title' | 'summary' | 'tags' | 'readingTime'
->
+export type Entry = Pick<CoreContent<Blog>, 'path' | 'date' | 'title' | 'summary' | 'tags'> & {
+  readingTime: { minutes: number }
+}
+
+export function toPostEntry(post: CoreContent<Blog>): Entry {
+  return {
+    path: post.path,
+    date: post.date,
+    title: post.title,
+    summary: post.summary,
+    tags: post.tags,
+    readingTime: { minutes: post.readingTime.minutes },
+  }
+}
 
 export function PostMeta({ post }: { post: Pick<Entry, 'date' | 'readingTime'> }) {
   const date = post.date.slice(0, 10)
   return (
     <div className="meta">
-      <time dateTime={date}>{date.replaceAll('-', '.')}</time>
-      <span>{Math.ceil(post.readingTime.minutes)} 分钟</span>
+      <time dateTime={date}>
+        <Icon name="calendar" size={14} />
+        {date.replaceAll('-', '.')}
+      </time>
+      <span>
+        <Icon name="clock" size={14} />
+        {Math.ceil(post.readingTime.minutes)} 分钟
+      </span>
     </div>
   )
 }

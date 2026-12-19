@@ -1,5 +1,4 @@
 import 'css/tailwind.css'
-import 'pliny/search/algolia.css'
 import 'remark-github-blockquote-alert/alert.css'
 
 import 'css/afterglow.css'
@@ -101,6 +100,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#201c28" />
       <link rel="alternate" type="application/rss+xml" href={`${basePath}/feed.xml`} />
       <body>
+        <div className="ambient-gradient" aria-hidden="true" />
         <ThemeProviders>
           <ActivityTracker />
           <Analytics analyticsConfig={siteMetadata.analytics as AnalyticsConfig} />

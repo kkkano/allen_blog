@@ -8,6 +8,7 @@ export default function TOCSidebar() {
   const pathname = usePathname()
   const [headings, setHeadings] = useState<HTMLElement[]>([])
   const [active, setActive] = useState(0)
+  const activeRef = useRef(0)
   const details = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     // Read the rendered heading IDs so MDX math, repeated titles and non-Latin slugs match exactly.
@@ -19,19 +20,28 @@ export default function TOCSidebar() {
     const resize = () => {
       if (details.current) details.current.open = desktop.matches
     }
-    const update = () => {
+    let frameId = 0
+    const compute = () => {
+      frameId = 0
       let index = 0
       for (let i = 1; i < sections.length; i++) {
         if (sections[i].getBoundingClientRect().top > 148) break
         index = i
       }
-      setActive(index)
+      if (index !== activeRef.current) {
+        activeRef.current = index
+        setActive(index)
+      }
+    }
+    const update = () => {
+      if (!frameId) frameId = requestAnimationFrame(compute)
     }
     resize()
-    update()
+    compute()
     desktop.addEventListener('change', resize)
     window.addEventListener('scroll', update, { passive: true })
     return () => {
+      if (frameId) cancelAnimationFrame(frameId)
       desktop.removeEventListener('change', resize)
       window.removeEventListener('scroll', update)
     }

@@ -1,8 +1,11 @@
 import { sortPosts, allCoreContent } from 'pliny/utils/contentlayer'
 import { allBlogs, allAuthors } from 'contentlayer/generated'
 import Main from './Main'
+import { toPostEntry } from '@/components/PostList'
 import { rankedTags } from 'lib/tags'
 import siteMetadata from '@/data/siteMetadata'
+
+const MAX_HOME_POSTS = 5
 
 const jsonLd = {
   '@context': 'https://schema.org',
@@ -31,7 +34,7 @@ export default async function Page() {
     allAuthors.find((author) => author.slug === 'allen')?.avatar ||
     '/static/images/allen_avatar.png'
   const sortedPosts = sortPosts(allBlogs)
-  const posts = allCoreContent(sortedPosts)
+  const posts = allCoreContent(sortedPosts).slice(0, MAX_HOME_POSTS).map(toPostEntry)
 
   const topTags = rankedTags.slice(0, 8).map((tag) => tag.label)
 

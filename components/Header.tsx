@@ -26,8 +26,15 @@ export default function Header() {
     trail.current.style.transform = `translateX(${link.offsetLeft}px)`
   }
   useEffect(() => {
-    const update = () => document.documentElement.classList.toggle('scrolled', window.scrollY > 24)
-    update()
+    let scrolled = window.scrollY > 24
+    document.documentElement.classList.toggle('scrolled', scrolled)
+    const update = () => {
+      const next = window.scrollY > 24
+      if (next !== scrolled) {
+        scrolled = next
+        document.documentElement.classList.toggle('scrolled', next)
+      }
+    }
     window.addEventListener('scroll', update, { passive: true })
     const observer = new ResizeObserver(() => track())
     if (nav.current) observer.observe(nav.current)

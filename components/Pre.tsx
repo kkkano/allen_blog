@@ -1,8 +1,17 @@
 'use client'
 
 import { isValidElement, useRef, useState, type ReactNode } from 'react'
-import Mermaid from './Mermaid'
+import dynamic from 'next/dynamic'
 import Icon from './Icon'
+
+const Mermaid = dynamic(() => import('./Mermaid'), {
+  ssr: false,
+  loading: () => (
+    <div className="my-6 flex justify-center rounded-lg border border-black/10 p-6 text-sm opacity-70 dark:border-white/10">
+      正在渲染图表…
+    </div>
+  ),
+})
 
 interface PreProps {
   children?: ReactNode

@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react'
 import { useTheme } from 'next-themes'
 import siteMetadata from '@/data/siteMetadata'
@@ -14,38 +15,87 @@ const modes = [
   { value: 'system', label: '跟随系统', icon: 'system' },
 ] as const
 
+const themeClasses = ['light', 'dark', 'gradient'] as const
+
+function resolveThemeClass(mode: string): (typeof themeClasses)[number] {
+  if (mode === 'dark' || mode === 'gradient' || mode === 'light') return mode
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
+function applyThemeClassSync(mode: string) {
+  const resolved = resolveThemeClass(mode)
+  const root = document.documentElement
+  root.classList.remove(...themeClasses)
+  root.classList.add(resolved)
+  root.style.colorScheme = resolved === 'dark' ? 'dark' : 'light'
+}
+
 export default function ThemeSwitch() {
   const { theme, setTheme } = useTheme()
   const { enabled, reduced, toggle } = useMotion()
   const [mounted, setMounted] = useState(false)
+  const activeTransitionRef = useRef<ViewTransition | null>(null)
   useEffect(() => setMounted(true), [])
   const current =
     modes.find((mode) => mode.value === (mounted ? theme : siteMetadata.theme)) || modes[2]
-  function change(mode: string, event: MouseEvent<HTMLButtonElement>) {
-    if (current.value === mode) return
-    if (!enabled || !document.startViewTransition) return setTheme(mode)
-    const bounds = event.currentTarget.getBoundingClientRect()
-    const x = event.detail ? event.clientX : bounds.left + bounds.width / 2
-    const y = event.detail ? event.clientY : bounds.top + bounds.height / 2
-    const radius = Math.ceil(Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)))
-    const transition = document.startViewTransition(() => {
-      setTheme(mode)
-      return new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-      )
+
+  function change(mode: string, _event: MouseEvent<HTMLButtonElement>, close: () => void) {
+    if (current.value === mode) {
+      close()
+      return
+    }
+
+    flushSync(() => {
+      close()
     })
+
+    if (!enabled || typeof document.startViewTransition !== 'function') {
+      document.documentElement.classList.add('theme-switching')
+      applyThemeClassSync(mode)
+      setTheme(mode)
+      requestAnimationFrame(() => document.documentElement.classList.remove('theme-switching'))
+      return
+    }
+
+    activeTransitionRef.current?.skipTransition()
+
+    const root = document.documentElement
+    root.classList.add('theme-switching')
+
+    const transition = document.startViewTransition(() => {
+      applyThemeClassSync(mode)
+      flushSync(() => {
+        setTheme(mode)
+      })
+    })
+    activeTransitionRef.current = transition
+
     transition.ready
       .then(() => {
-        document.documentElement.animate(
-          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+        root.animate(
           {
-            duration: 475,
-            easing: 'cubic-bezier(.22,.68,.3,1)',
+            clipPath: [
+              'polygon(0% 100%, 0% 100%, 0% 100%)',
+              'polygon(0% 100%, 215% 100%, 0% -115%)',
+            ],
+          },
+          {
+            duration: 480,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
             pseudoElement: '::view-transition-new(root)',
           }
         )
       })
       .catch(() => {})
+
+    transition.finished
+      .catch(() => {})
+      .finally(() => {
+        root.classList.remove('theme-switching')
+        if (activeTransitionRef.current === transition) {
+          activeTransitionRef.current = null
+        }
+      })
   }
   return (
     <Popover>
@@ -61,10 +111,7 @@ export default function ThemeSwitch() {
                 key={mode.value}
                 aria-pressed={current.value === mode.value}
                 data-mode={mode.value}
-                onClick={(event) => {
-                  change(mode.value, event)
-                  close()
-                }}
+                onClick={(event) => change(mode.value, event, close)}
               >
                 <Icon name={mode.icon} size={17} />
                 {mode.label}

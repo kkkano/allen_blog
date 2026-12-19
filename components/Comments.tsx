@@ -1,29 +1,55 @@
 'use client'
 
-import React from 'react'
+import dynamic from 'next/dynamic'
+import { useEffect, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
-import Giscus from '@giscus/react'
+
+const Giscus = dynamic(() => import('@giscus/react'), { ssr: false })
 
 const Comments = () => {
   const { theme, resolvedTheme } = useTheme()
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(false)
   const commentsTheme = theme === 'dark' || resolvedTheme === 'dark' ? 'dark' : 'light'
 
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || visible) return
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '320px 0px' }
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [visible])
+
   return (
-    <div className="wrapper" id="Comment">
-      <Giscus
-        repo="kkkano/allen_blog"
-        repoId="R_kgDONxOD7A"
-        category="General"
-        categoryId="DIC_kwDONxOD7M4CmjqM"
-        mapping="pathname" // 将评论映射到 pathname
-        strict="0" // 不严格匹配路径
-        reactionsEnabled="1" // 启用反应（点赞等）
-        emitMetadata="0" // 不发送额外元数据
-        inputPosition="bottom" // 输入框位置设置为底部
-        theme={commentsTheme} // 动态设置主题
-        lang="en" // 设置语言为英文
-        loading="lazy" // 使用懒加载
-      />
+    <div className="wrapper" id="Comment" ref={containerRef}>
+      {visible && (
+        <Giscus
+          repo="kkkano/allen_blog"
+          repoId="R_kgDONxOD7A"
+          category="General"
+          categoryId="DIC_kwDONxOD7M4CmjqM"
+          mapping="pathname"
+          strict="0"
+          reactionsEnabled="1"
+          emitMetadata="0"
+          inputPosition="bottom"
+          theme={commentsTheme}
+          lang="en"
+          loading="lazy"
+        />
+      )}
     </div>
   )
 }

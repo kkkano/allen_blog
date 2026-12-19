@@ -19,7 +19,9 @@ export default function NewsletterForm({
   title?: string
   apiUrl?: string
 }) {
+  const sectionRef = useRef<HTMLElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const configLoadedRef = useRef(false)
   const [status, setStatus] = useState<Status>('idle')
   const [message, setMessage] = useState('')
   const [fallbackUrl, setFallbackUrl] = useState('')
@@ -28,20 +30,46 @@ export default function NewsletterForm({
   const formAction = apiUrl === '/api/newsletter' ? embedAction : ''
 
   useEffect(() => {
-    if (apiUrl !== '/api/newsletter') return
+    if (apiUrl !== '/api/newsletter' || configLoadedRef.current) return
+    const section = sectionRef.current
+    if (!section) return
 
-    // Buttondown's verification page needs a browser form submission in embed mode.
     const controller = new AbortController()
-    fetch(apiUrl, { signal: controller.signal })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((config) => {
-        if (config?.mode === 'embed' && config.formAction) setEmbedAction(config.formAction)
-      })
-      .catch(() => {
-        // POST still provides a direct subscription link if loading the config fails.
-        if (!controller.signal.aborted) setEmbedAction('')
-      })
-    return () => controller.abort()
+    const loadConfig = () => {
+      if (configLoadedRef.current) return
+      configLoadedRef.current = true
+      // Buttondown's verification page needs a browser form submission in embed mode.
+      fetch(apiUrl, { signal: controller.signal })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((config) => {
+          if (config?.mode === 'embed' && config.formAction) setEmbedAction(config.formAction)
+        })
+        .catch(() => {
+          // POST still provides a direct subscription link if loading the config fails.
+          if (!controller.signal.aborted) setEmbedAction('')
+        })
+    }
+
+    if (typeof IntersectionObserver === 'undefined') {
+      loadConfig()
+      return () => controller.abort()
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          loadConfig()
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '120px 0px' }
+    )
+    observer.observe(section)
+
+    return () => {
+      observer.disconnect()
+      controller.abort()
+    }
   }, [apiUrl])
 
   const isSubmitting = status === 'submitting'
@@ -97,7 +125,7 @@ export default function NewsletterForm({
   }
 
   return (
-    <section className="letter">
+    <section className="letter" ref={sectionRef}>
       <h2>
         <Icon name="mail" size={24} /> {title}
       </h2>

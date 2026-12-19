@@ -1,6 +1,15 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { usePathname } from 'next/navigation'
 
 const MotionContext = createContext({ enabled: true, reduced: false, toggle: () => {} })
@@ -32,6 +41,7 @@ function flourish(event: PointerEvent) {
 
 export function MotionProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname()
+  const prevPathnameRef = useRef(pathname)
   const [quiet, setQuiet] = useState(false)
   const [reduced, setReduced] = useState(false)
   const enabled = !quiet && !reduced
@@ -56,25 +66,31 @@ export function MotionProvider({ children }: { children: ReactNode }) {
   }, [enabled])
 
   useEffect(() => {
+    if (prevPathnameRef.current === pathname) return
+    prevPathnameRef.current = pathname
     if (enabled)
       document.getElementById('content')?.animate(
         [
           { opacity: 0.55, transform: 'translateY(4px)' },
           { opacity: 1, transform: 'none' },
         ],
-        { duration: 280, easing: 'ease-out' }
+        { duration: 240, easing: 'ease-out' }
       )
   }, [pathname, enabled])
 
-  function toggle() {
-    setQuiet(!quiet)
-    try {
-      localStorage.setItem(preference, String(!quiet))
-    } catch {
-      /* Session only */
-    }
-  }
-  return (
-    <MotionContext.Provider value={{ enabled, reduced, toggle }}>{children}</MotionContext.Provider>
-  )
+  const toggle = useCallback(() => {
+    setQuiet((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem(preference, String(next))
+      } catch {
+        /* Session only */
+      }
+      return next
+    })
+  }, [])
+
+  const value = useMemo(() => ({ enabled, reduced, toggle }), [enabled, reduced, toggle])
+
+  return <MotionContext.Provider value={value}>{children}</MotionContext.Provider>
 }

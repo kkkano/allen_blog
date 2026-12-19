@@ -1,6 +1,7 @@
 import { slug } from 'github-slugger'
 import { allCoreContent, sortPosts } from 'pliny/utils/contentlayer'
 import ListLayout from '@/layouts/ListLayoutWithTags'
+import { toPostEntry } from '@/components/PostList'
 import { allBlogs } from 'contentlayer/generated'
 import tagData from 'app/tag-data.json'
 import { notFound } from 'next/navigation'
@@ -32,10 +33,9 @@ export default async function TagPage(props: { params: Promise<{ tag: string; pa
   if (pageNumber <= 0 || pageNumber > totalPages || isNaN(pageNumber)) {
     return notFound()
   }
-  const initialDisplayPosts = filteredPosts.slice(
-    POSTS_PER_PAGE * (pageNumber - 1),
-    POSTS_PER_PAGE * pageNumber
-  )
+  const initialDisplayPosts = filteredPosts
+    .slice(POSTS_PER_PAGE * (pageNumber - 1), POSTS_PER_PAGE * pageNumber)
+    .map(toPostEntry)
   const pagination = {
     currentPage: pageNumber,
     totalPages: totalPages,
@@ -43,7 +43,7 @@ export default async function TagPage(props: { params: Promise<{ tag: string; pa
 
   return (
     <ListLayout
-      posts={filteredPosts}
+      posts={initialDisplayPosts}
       initialDisplayPosts={initialDisplayPosts}
       pagination={pagination}
       tag={tag}

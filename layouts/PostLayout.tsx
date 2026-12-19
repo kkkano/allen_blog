@@ -3,7 +3,7 @@ import { CoreContent } from 'pliny/utils/contentlayer'
 import type { Blog, Authors } from 'contentlayer/generated'
 import Comments from '@/components/Comments'
 import Link from '@/components/Link'
-import Icon from '@/components/Icon'
+import Icon, { Scrawl } from '@/components/Icon'
 import { PostMeta, PostTags } from '@/components/PostList'
 import ReadingProgress from '@/components/ReadingProgress'
 import Image from '@/components/Image'
@@ -34,7 +34,10 @@ export default function PostLayout({ content, authorDetails, next, prev, childre
           <Icon name="left" size={16} />
           全部文章
         </Link>
-        <h1>{title}</h1>
+        <h1>
+          {title}
+          <Scrawl />
+        </h1>
         <div className="author">
           {authorDetails.map((author) => (
             <Link href={author.twitter || '/about'} key={author.name}>

@@ -44,6 +44,18 @@ const icons = {
       <path d="m4 12 5 5L20 6" />
     </>
   ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 6.5V12l4 2.5" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="3" y="5" width="18" height="16" rx="3" />
+      <path d="M7.5 3v4m9-4v4M3 10h18" />
+    </>
+  ),
   right: (
     <>
       <path d="M3 12h17m-6-6 6 6-6 6" />
@@ -139,6 +151,38 @@ export default function Icon({ name, size = 20 }: { name: IconName; size?: numbe
       aria-hidden="true"
     >
       {icons[name]}
+    </svg>
+  )
+}
+
+export function Scrawl() {
+  return (
+    <svg
+      className="scrawl"
+      viewBox="0 0 200 24"
+      preserveAspectRatio="none"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M4 17Q99-4 196 9Q130 6 61 21"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth="4"
+      />
+    </svg>
+  )
+}
+
+export function Flare() {
+  return (
+    <svg className="flare" viewBox="0 0 45 42" fill="none" aria-hidden="true">
+      <path
+        d="m4 18 3-13m6 19L29 6M20 33l18-6"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth="5"
+      />
     </svg>
   )
 }

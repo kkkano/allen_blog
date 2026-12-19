@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -9,8 +10,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
-import Fuse from 'fuse.js'
-import { SearchProvider, type SearchConfig } from 'pliny/search'
+import type FuseType from 'fuse.js'
 import siteMetadata from '@/data/siteMetadata'
 import type { Blog } from 'contentlayer/generated'
 import { formatDate } from 'lib/formatDate'
@@ -18,38 +18,61 @@ import Icon from './Icon'
 import Link from './Link'
 
 type Document = Pick<Blog, 'path' | 'title' | 'date' | 'summary' | 'tags'>
-export const OpenSearch = createContext<() => void>(() => {})
+type SearchContextValue = {
+  open: () => void
+  prefetch: () => void
+}
+
+export const OpenSearch = createContext<SearchContextValue>({
+  open: () => {},
+  prefetch: () => {},
+})
 
 function ArticleSearch({ children, source }: { children: ReactNode; source: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
+  const loadingRef = useRef(false)
+  const loadedRef = useRef(false)
+  const fuseCtorRef = useRef<typeof FuseType | null>(null)
+
   const [posts, setPosts] = useState<Document[]>()
+  const [fuseReady, setFuseReady] = useState(false)
   const [failed, setFailed] = useState(false)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
-  useEffect(() => {
-    const controller = new AbortController()
-    async function load() {
-      try {
-        const response = await fetch(source, { signal: controller.signal })
-        if (!response.ok) throw new Error('Search index unavailable')
-        setPosts(await response.json())
-      } catch {
-        if (!controller.signal.aborted) setFailed(true)
-      }
-    }
-    if (!failed) load()
-    return () => controller.abort()
-  }, [source, failed])
-  function open() {
+
+  const loadIndex = useCallback(async () => {
+    if (loadedRef.current || loadingRef.current) return
+    loadingRef.current = true
     setFailed(false)
+    try {
+      const [response, fuseModule] = await Promise.all([
+        fetch(source),
+        fuseCtorRef.current ? Promise.resolve({ default: fuseCtorRef.current }) : import('fuse.js'),
+      ])
+      if (!response.ok) throw new Error('Search index unavailable')
+      const data = (await response.json()) as Document[]
+      fuseCtorRef.current = fuseModule.default
+      loadedRef.current = true
+      setPosts(data)
+      setFuseReady(true)
+    } catch {
+      setFailed(true)
+    } finally {
+      loadingRef.current = false
+    }
+  }, [source])
+
+  const open = useCallback(() => {
     setQuery('')
     setActive(0)
     dialog.current?.showModal()
     input.current?.focus()
     if (results.current) results.current.scrollTop = 0
-  }
+    void loadIndex()
+  }, [loadIndex])
+
   useEffect(() => {
     const shortcut = (event: globalThis.KeyboardEvent) => {
       if (event.isComposing || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k')
@@ -60,27 +83,34 @@ function ArticleSearch({ children, source }: { children: ReactNode; source: stri
     }
     document.addEventListener('keydown', shortcut)
     return () => document.removeEventListener('keydown', shortcut)
-  }, [])
+  }, [open])
+
   // Rendering and keyboard selection must use the same synchronous result set.
-  const index = useMemo(
-    () =>
-      new Fuse(posts || [], {
-        keys: [
-          'title',
-          'summary',
-          'tags',
-          'date',
-          { name: 'published', getFn: (post) => formatDate(post.date) },
-        ],
-        ignoreLocation: true,
-        threshold: 0.2,
-      }),
-    [posts]
-  )
-  const hits = useMemo(
-    () => (query.trim() ? index.search(query.trim()).map((hit) => hit.item) : posts || []),
-    [query, index, posts]
-  )
+  const index = useMemo(() => {
+    if (!fuseReady || !fuseCtorRef.current || !posts) return null
+    const Fuse = fuseCtorRef.current
+    return new Fuse(posts, {
+      keys: [
+        'title',
+        'summary',
+        'tags',
+        'date',
+        { name: 'published', getFn: (post) => formatDate(post.date) },
+      ],
+      ignoreLocation: true,
+      threshold: 0.2,
+    })
+  }, [posts, fuseReady])
+
+  const hits = useMemo(() => {
+    const trimmed = query.trim()
+    if (!trimmed) return posts || []
+    if (!index) return []
+    return index.search(trimmed).map((hit) => hit.item)
+  }, [query, index, posts])
+
+  const contextValue = useMemo(() => ({ open, prefetch: loadIndex }), [open, loadIndex])
+
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape') {
@@ -104,8 +134,9 @@ function ArticleSearch({ children, source }: { children: ReactNode; source: stri
       .getElementById(`result-${next}`)
       ?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
   }
+
   return (
-    <OpenSearch.Provider value={open}>
+    <OpenSearch.Provider value={contextValue}>
       {children}
       <dialog
         ref={dialog}
@@ -151,7 +182,7 @@ function ArticleSearch({ children, source }: { children: ReactNode; source: stri
                   : '最近文章'}
           </p>
           {failed && (
-            <button type="button" onClick={() => setFailed(false)}>
+            <button type="button" onClick={() => void loadIndex()}>
               重试
             </button>
           )}
@@ -181,9 +212,9 @@ function ArticleSearch({ children, source }: { children: ReactNode; source: stri
 }
 
 export default function Search({ children }: { children: ReactNode }) {
-  const config = siteMetadata.search as SearchConfig
-  if (config?.provider === 'kbar' && config.kbarConfig.searchDocumentsPath) {
+  const config = siteMetadata.search
+  if (config?.provider === 'kbar' && config.kbarConfig?.searchDocumentsPath) {
     return <ArticleSearch source={config.kbarConfig.searchDocumentsPath}>{children}</ArticleSearch>
   }
-  return <SearchProvider searchConfig={config}>{children}</SearchProvider>
+  return <>{children}</>
 }

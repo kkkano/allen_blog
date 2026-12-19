@@ -4,6 +4,7 @@ import readingTime from 'reading-time'
 import { slug } from 'github-slugger'
 import path from 'path'
 import { fromHtmlIsomorphic } from 'hast-util-from-html-isomorphic'
+import { visit, SKIP } from 'unist-util-visit'
 // Remark packages
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -80,14 +81,297 @@ async function createTagCount(allBlogs) {
   writeFileSync('./app/tag-data.json', formatted)
 }
 
+type VectorSymbolSpec = {
+  symbol: string
+  elements: Array<{ tag: 'path' | 'circle' | 'rect'; props: Record<string, string | number> }>
+}
+
+const vectorSymbols: Record<string, VectorSymbolSpec> = {
+  check: { symbol: 'check', elements: [{ tag: 'path', props: { d: 'm4 12 5 5L20 6' } }] },
+  cross: { symbol: 'cross', elements: [{ tag: 'path', props: { d: 'm6 6 12 12M6 18 18 6' } }] },
+  alert: {
+    symbol: 'alert',
+    elements: [
+      {
+        tag: 'path',
+        props: { d: 'M10 4a2.3 2.3 0 0 1 4 0l8 14a2 2 0 0 1-2 3H4a2 2 0 0 1-2-3zM12 9v4m0 4v.1' },
+      },
+    ],
+  },
+  target: {
+    symbol: 'target',
+    elements: [
+      { tag: 'circle', props: { cx: 12, cy: 12, r: 9.5 } },
+      { tag: 'circle', props: { cx: 12, cy: 12, r: 5.5 } },
+      { tag: 'circle', props: { cx: 12, cy: 12, r: 1.5, fill: 'currentColor' } },
+    ],
+  },
+  bulb: {
+    symbol: 'bulb',
+    elements: [
+      {
+        tag: 'path',
+        props: { d: 'M9 17c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9ZM10 21h4' },
+      },
+    ],
+  },
+  flame: {
+    symbol: 'flame',
+    elements: [
+      {
+        tag: 'path',
+        props: {
+          d: 'M10 2c7 3 4 8 7 9l1-4c8 10-3 18-10 14C2 18 3 12 6 9l1 4c3-2 5-6 3-11Z',
+        },
+      },
+    ],
+  },
+  snow: {
+    symbol: 'snow',
+    elements: [
+      {
+        tag: 'path',
+        props: { d: 'M12 2v20M3 7l18 10M3 17 21 7M9 3l3 3 3-3M9 21l3-3 3 3' },
+      },
+    ],
+  },
+  search: {
+    symbol: 'search',
+    elements: [
+      { tag: 'circle', props: { cx: 10.5, cy: 10.5, r: 7.5 } },
+      { tag: 'path', props: { d: 'm16 16 5 5' } },
+    ],
+  },
+  palette: {
+    symbol: 'palette',
+    elements: [
+      {
+        tag: 'path',
+        props: { d: 'M12 2a10 10 0 0 0 0 20c5 0-1-5 4-6 10-1 6-14-4-14Z' },
+      },
+      {
+        tag: 'path',
+        props: { d: 'M7 9v.1m5-3v.1m5 3v.1m-11 5v.1', strokeWidth: 2.6 },
+      },
+    ],
+  },
+  book: {
+    symbol: 'book',
+    elements: [{ tag: 'path', props: { d: 'M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5Q16 3 12 6v14' } }],
+  },
+  sync: {
+    symbol: 'sync',
+    elements: [
+      {
+        tag: 'path',
+        props: { d: 'M3 10a9 9 0 0 1 16-4l2 3m0-6v6h-6m6 5a9 9 0 0 1-16 4l-2-3m0 6v-6h6' },
+      },
+    ],
+  },
+  terminal: {
+    symbol: 'terminal',
+    elements: [
+      { tag: 'rect', props: { x: 2, y: 4, width: 20, height: 16, rx: 3 } },
+      { tag: 'path', props: { d: 'm6.5 9 3 3-3 3m6 0h4' } },
+    ],
+  },
+  key: {
+    symbol: 'key',
+    elements: [
+      { tag: 'circle', props: { cx: 8, cy: 15, r: 5.5 } },
+      { tag: 'path', props: { d: 'm12 11 8-8m-4 4 3 3m0-6 3 3' } },
+    ],
+  },
+  arrowUp: {
+    symbol: 'arrowUp',
+    elements: [{ tag: 'path', props: { d: 'M12 21V3m-7 7 7-7 7 7' } }],
+  },
+  flash: {
+    symbol: 'flash',
+    elements: [{ tag: 'path', props: { d: 'M13 2 4 14h7l-1 8 10-13h-8z' } }],
+  },
+  chart: {
+    symbol: 'chart',
+    elements: [{ tag: 'path', props: { d: 'M3 3v18h18M7 16l5-6 3 2 6-8' } }],
+  },
+  lock: {
+    symbol: 'lock',
+    elements: [
+      { tag: 'rect', props: { x: 4, y: 10, width: 16, height: 12, rx: 3 } },
+      { tag: 'path', props: { d: 'M7 10V7a5 5 0 0 1 10 0v3' } },
+    ],
+  },
+  right: {
+    symbol: 'right',
+    elements: [{ tag: 'path', props: { d: 'M3 12h17m-6-6 6 6-6 6' } }],
+  },
+  pen: {
+    symbol: 'pen',
+    elements: [
+      {
+        tag: 'path',
+        props: {
+          d: 'M16.1 4.4 18 2.5a1.7 1.7 0 0 1 2.4 0l1.1 1.1a1.7 1.7 0 0 1 0 2.4l-2 1.9M16 4.4 5 15.3 3.8 20 8.6 19 19.5 7.9 16 4.4ZM11.5 21H21',
+        },
+      },
+    ],
+  },
+  user: {
+    symbol: 'user',
+    elements: [
+      { tag: 'circle', props: { cx: 12, cy: 7, r: 4 } },
+      { tag: 'path', props: { d: 'M4 21a8 7 0 0 1 16 0' } },
+    ],
+  },
+  clock: {
+    symbol: 'clock',
+    elements: [
+      { tag: 'circle', props: { cx: 12, cy: 12, r: 9 } },
+      { tag: 'path', props: { d: 'M12 6.5V12l4 2.5' } },
+    ],
+  },
+  red: {
+    symbol: 'red',
+    elements: [{ tag: 'circle', props: { cx: 12, cy: 12, r: 6.5, fill: 'currentColor' } }],
+  },
+  green: {
+    symbol: 'green',
+    elements: [{ tag: 'circle', props: { cx: 12, cy: 12, r: 6.5, fill: 'currentColor' } }],
+  },
+  blue: {
+    symbol: 'blue',
+    elements: [{ tag: 'circle', props: { cx: 12, cy: 12, r: 6.5, fill: 'currentColor' } }],
+  },
+}
+
+const emojiToSymbolKey: Record<string, keyof typeof vectorSymbols> = {
+  '✅': 'check',
+  '❌': 'cross',
+  '⚠️': 'alert',
+  '⚠': 'alert',
+  '🎯': 'target',
+  '💡': 'bulb',
+  '🔥': 'flame',
+  '❄️': 'snow',
+  '❄': 'snow',
+  '🔍': 'search',
+  '🎨': 'palette',
+  '📚': 'book',
+  '📖': 'book',
+  '📑': 'book',
+  '📄': 'book',
+  '🔄': 'sync',
+  '🤖': 'terminal',
+  '💻': 'terminal',
+  '🔑': 'key',
+  '🚀': 'arrowUp',
+  '⚡': 'flash',
+  '📈': 'chart',
+  '📊': 'chart',
+  '🔒': 'lock',
+  '👉': 'right',
+  '📝': 'pen',
+  '✍️': 'pen',
+  '✍': 'pen',
+  '👤': 'user',
+  '⏱️': 'clock',
+  '⏱': 'clock',
+  '🔴': 'red',
+  '🟢': 'green',
+  '🔵': 'blue',
+}
+
+const statusSymbolRegex = new RegExp(
+  `(${Object.keys(emojiToSymbolKey)
+    .sort((a, b) => b.length - a.length)
+    .join('|')})`,
+  'g'
+)
+const skippedSymbolParents = new Set(['code', 'pre', 'script', 'style', 'svg'])
+
+function rehypeStatusSymbols() {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (tree: any) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    visit(tree, (node: any, index: number | undefined, parent: any) => {
+      if (node.type === 'element' && skippedSymbolParents.has(node.tagName)) {
+        return SKIP
+      }
+      if (node.type !== 'text' || !parent || typeof index !== 'number') return
+      const value: string = node.value
+      if (!statusSymbolRegex.test(value)) return
+      statusSymbolRegex.lastIndex = 0
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const replacements: any[] = []
+      let cursor = 0
+      let match: RegExpExecArray | null
+      while ((match = statusSymbolRegex.exec(value)) !== null) {
+        if (match.index > cursor) {
+          replacements.push({ type: 'text', value: value.slice(cursor, match.index) })
+        }
+        const key = emojiToSymbolKey[match[0]]
+        const entry = key ? vectorSymbols[key] : undefined
+        if (entry) {
+          replacements.push({
+            type: 'element',
+            tagName: 'span',
+            properties: {
+              className: ['md-symbol'],
+              'data-symbol': entry.symbol,
+              ariaHidden: 'true',
+            },
+            children: [
+              {
+                type: 'element',
+                tagName: 'svg',
+                properties: {
+                  className: ['glyph'],
+                  width: 17,
+                  height: 17,
+                  viewBox: '0 0 24 24',
+                  fill: 'none',
+                  stroke: 'currentColor',
+                  strokeWidth: 1.85,
+                  strokeLinecap: 'round',
+                  strokeLinejoin: 'round',
+                },
+                children: entry.elements.map((el) => ({
+                  type: 'element',
+                  tagName: el.tag,
+                  properties: el.props,
+                  children: [],
+                })),
+              },
+            ],
+          })
+        }
+        cursor = match.index + match[0].length
+      }
+      if (cursor < value.length) {
+        replacements.push({ type: 'text', value: value.slice(cursor) })
+      }
+      parent.children.splice(index, 1, ...replacements)
+      return index + replacements.length
+    })
+  }
+}
+
 function createSearchIndex(allBlogs) {
   if (
     siteMetadata?.search?.provider === 'kbar' &&
     siteMetadata.search.kbarConfig.searchDocumentsPath
   ) {
+    const slimPosts = allCoreContent(sortPosts(allBlogs)).map((post) => ({
+      path: post.path,
+      title: post.title,
+      date: post.date,
+      summary: post.summary || '',
+      tags: post.tags || [],
+    }))
     writeFileSync(
       `public/${path.basename(siteMetadata.search.kbarConfig.searchDocumentsPath)}`,
-      JSON.stringify(allCoreContent(sortPosts(allBlogs)))
+      JSON.stringify(slimPosts)
     )
     console.log('Local search index generated...')
   }
@@ -183,6 +467,7 @@ export default makeSource({
       [rehypeCitation, { path: path.join(root, 'data') }],
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       [rehypePrismPlus as any, { defaultLanguage: 'js', ignoreMissing: true }],
+      rehypeStatusSymbols,
       rehypePresetMinify,
     ],
   },

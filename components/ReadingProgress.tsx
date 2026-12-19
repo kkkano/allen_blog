@@ -1,23 +1,51 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 export default function ReadingProgress() {
-  const [progress, setProgress] = useState(0)
+  const barRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const updateProgress = () => {
-      const scrollTop = window.scrollY
-      const docHeight = document.documentElement.scrollHeight - window.innerHeight
-      const scrollPercent = docHeight > 0 ? (scrollTop / docHeight) * 100 : 0
-      setProgress(Math.min(100, Math.max(0, scrollPercent)))
+    let docHeight = 0
+    let frameId = 0
+
+    const measure = () => {
+      docHeight = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
     }
 
-    window.addEventListener('scroll', updateProgress, { passive: true })
-    updateProgress()
+    const paint = () => {
+      frameId = 0
+      const bar = barRef.current
+      if (!bar) return
+      const ratio = docHeight > 0 ? Math.min(1, Math.max(0, window.scrollY / docHeight)) : 0
+      bar.style.transform = `scaleX(${ratio})`
+    }
 
-    return () => window.removeEventListener('scroll', updateProgress)
+    const schedule = () => {
+      if (!frameId) frameId = requestAnimationFrame(paint)
+    }
+
+    measure()
+    paint()
+
+    const onResize = () => {
+      measure()
+      schedule()
+    }
+
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null
+    observer?.observe(document.documentElement)
+
+    window.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', onResize, { passive: true })
+
+    return () => {
+      if (frameId) cancelAnimationFrame(frameId)
+      observer?.disconnect()
+      window.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', onResize)
+    }
   }, [])
 
-  return <div id="progress" aria-hidden="true" style={{ transform: `scaleX(${progress / 100})` }} />
+  return <div id="progress" ref={barRef} aria-hidden="true" />
 }
