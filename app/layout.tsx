@@ -8,6 +8,7 @@ import Header from '@/components/Header'
 import { MotionProvider } from '@/components/Motion'
 import Search from '@/components/Search'
 import Footer from '@/components/Footer'
+import ActivityTracker from '@/components/ActivityTracker'
 import siteMetadata from '@/data/siteMetadata'
 import { ThemeProviders } from './theme-providers'
 import { Metadata } from 'next'
@@ -101,6 +102,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <link rel="alternate" type="application/rss+xml" href={`${basePath}/feed.xml`} />
       <body>
         <ThemeProviders>
+          <ActivityTracker />
           <Analytics analyticsConfig={siteMetadata.analytics as AnalyticsConfig} />
           <MotionProvider>
             <Search>

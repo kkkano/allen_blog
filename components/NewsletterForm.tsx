@@ -2,6 +2,7 @@
 
 import Icon from './Icon'
 import { FormEvent, useEffect, useRef, useState } from 'react'
+import { recordNewsletterSubmission } from './ActivityTracker'
 
 type NewsletterResponse = {
   error?: string
@@ -49,6 +50,7 @@ export default function NewsletterForm({
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     if (formAction) {
+      recordNewsletterSubmission()
       setStatus('idle')
       setFallbackUrl('')
       setMessage('请在新页面完成验证，再查看邮箱中的确认信。')
@@ -65,6 +67,7 @@ export default function NewsletterForm({
     setStatus('submitting')
     setMessage('')
     setFallbackUrl('')
+    recordNewsletterSubmission()
 
     try {
       const response = await fetch(apiUrl, {

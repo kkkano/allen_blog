@@ -1,0 +1,128 @@
+'use client'
+
+import { usePathname } from 'next/navigation'
+import { useEffect } from 'react'
+
+const visitorStorageKey = 'allen_visitor_id'
+
+function getVisitorId() {
+  const stored = window.localStorage.getItem(visitorStorageKey)
+  if (stored && /^[0-9a-f-]{36}$/i.test(stored)) return stored
+
+  const created = window.crypto.randomUUID()
+  window.localStorage.setItem(visitorStorageKey, created)
+  return created
+}
+
+function recordEvent(
+  visitorId: string,
+  eventType: 'page_view' | 'page_time' | 'click' | 'newsletter_submit',
+  path: string,
+  details: { target?: string; durationMs?: number } = {}
+) {
+  const payload = JSON.stringify({
+    visitorId,
+    eventType,
+    path,
+    target: details.target,
+    durationMs: details.durationMs,
+  })
+
+  if (navigator.sendBeacon) {
+    const sent = navigator.sendBeacon(
+      '/api/events',
+      new Blob([payload], { type: 'application/json' })
+    )
+    if (sent) return
+  }
+
+  void fetch('/api/events', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: payload,
+    keepalive: true,
+  }).catch(() => undefined)
+}
+
+export function recordNewsletterSubmission() {
+  try {
+    recordEvent(getVisitorId(), 'newsletter_submit', window.location.pathname, {
+      target: '订阅提交',
+    })
+  } catch {
+    // Subscription must continue when browser storage is unavailable.
+  }
+}
+
+export default function ActivityTracker() {
+  const pathname = usePathname()
+
+  useEffect(() => {
+    if (!pathname || pathname === '/studio' || pathname.startsWith('/api/')) return
+
+    let visitorId: string
+    try {
+      visitorId = getVisitorId()
+    } catch {
+      return
+    }
+
+    recordEvent(visitorId, 'page_view', pathname)
+
+    let visibleSince = document.visibilityState === 'visible' ? Date.now() : null
+    let visibleDuration = 0
+
+    function finishVisiblePeriod() {
+      if (visibleSince === null) return
+      visibleDuration += Date.now() - visibleSince
+      visibleSince = null
+    }
+
+    function sendDuration() {
+      finishVisiblePeriod()
+      if (visibleDuration < 1000) return
+      recordEvent(visitorId, 'page_time', pathname, {
+        durationMs: Math.round(visibleDuration),
+      })
+      visibleDuration = 0
+    }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === 'hidden') {
+        sendDuration()
+        return
+      }
+      if (visibleSince === null) visibleSince = Date.now()
+    }
+
+    function onClick(event: MouseEvent) {
+      if (!(event.target instanceof Element)) return
+      const control = event.target.closest<HTMLElement>('a, button, [role="button"]')
+      if (!control || control.closest('[data-track-ignore]')) return
+
+      const anchor = control instanceof HTMLAnchorElement ? control : null
+      if (anchor && !['http:', 'https:'].includes(anchor.protocol)) return
+      const label =
+        control.dataset.track ||
+        control.getAttribute('aria-label') ||
+        control.getAttribute('title') ||
+        control.textContent?.trim().slice(0, 100) ||
+        '按钮'
+      const target = anchor ? anchor.href : `button: ${label}`
+      recordEvent(visitorId, 'click', pathname, { target })
+    }
+
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    document.addEventListener('click', onClick)
+    window.addEventListener('pagehide', sendDuration)
+
+    return () => {
+      sendDuration()
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      document.removeEventListener('click', onClick)
+      window.removeEventListener('pagehide', sendDuration)
+    }
+  }, [pathname])
+
+  return null
+}

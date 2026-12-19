@@ -1,0 +1,169 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import Image from 'next/image'
+
+type AttachmentType = 'film' | 'music' | 'book' | 'link'
+
+type Moment = {
+  id: string
+  body: string
+  attachment_type: 'film' | 'music' | 'book' | 'link' | null
+  attachment_title: string | null
+  attachment_subtitle: string | null
+  attachment_url: string | null
+  attachment_image_url: string | null
+  visibility: 'public' | 'private'
+  created_at: string
+}
+
+const attachmentLabels = {
+  film: '看过',
+  music: '在听',
+  book: '读过',
+  link: '分享',
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  }).format(new Date(value))
+}
+
+export default function MomentsFeed() {
+  const [moments, setMoments] = useState<Moment[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/moments', { signal: controller.signal })
+      .then(async (response) => {
+        const payload = await response.json()
+        if (!response.ok) throw new Error(payload.error || '片刻暂时无法载入。')
+        setMoments(payload.moments)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setError('暂时无法载入片刻，请稍后再试。')
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [])
+
+  return (
+    <div className="moments-feed" aria-live="polite">
+      {loading && <p className="moments-state">正在翻开最近的片刻…</p>}
+      {!loading && error && <p className="moments-state error">{error}</p>}
+      {!loading && !error && moments.length === 0 && (
+        <p className="moments-state">这里还没有片刻，等第一条记录落下来。</p>
+      )}
+      {!loading &&
+        !error &&
+        moments.map((moment) => (
+          <article className="moment-card" key={moment.id}>
+            <div className="moment-date">
+              <span aria-hidden="true" className="moment-marker" />
+              <time dateTime={moment.created_at}>{formatDate(moment.created_at)}</time>
+            </div>
+            <div className="moment-content">
+              {moment.body && <p className="moment-body">{moment.body}</p>}
+              {moment.attachment_title && moment.attachment_type && (
+                <MomentAttachment moment={moment} />
+              )}
+            </div>
+          </article>
+        ))}
+    </div>
+  )
+}
+
+function MomentAttachment({ moment }: { moment: Moment }) {
+  const type = moment.attachment_type
+  if (!type || !moment.attachment_title) return null
+
+  const card = (
+    <>
+      {moment.attachment_image_url ? (
+        <Image
+          unoptimized
+          width={82}
+          height={98}
+          className="moment-attachment-image"
+          src={moment.attachment_image_url}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+        />
+      ) : (
+        <span className={`moment-attachment-mark ${type}`} aria-hidden="true">
+          <MomentMark type={type} />
+        </span>
+      )}
+      <span className="moment-attachment-copy">
+        <span className="moment-attachment-label">{attachmentLabels[type]}</span>
+        <strong>{moment.attachment_title}</strong>
+        {moment.attachment_subtitle && <span>{moment.attachment_subtitle}</span>}
+      </span>
+      {moment.attachment_url && (
+        <svg viewBox="0 0 20 20" aria-hidden="true" className="moment-external-icon">
+          <path d="M11 3h6v6M17 3 9 11" />
+          <path d="M15 11v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" />
+        </svg>
+      )}
+    </>
+  )
+
+  return moment.attachment_url ? (
+    <a
+      className={`moment-attachment ${type}`}
+      href={moment.attachment_url}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      {card}
+    </a>
+  ) : (
+    <div className={`moment-attachment ${type}`}>{card}</div>
+  )
+}
+
+function MomentMark({ type }: { type: AttachmentType }) {
+  if (type === 'film') {
+    return (
+      <svg viewBox="0 0 32 32">
+        <path d="M5 9.5h22v17H5z" />
+        <path d="m5 9.5 4-5 7 5 4-5 7 5" />
+        <path d="M12 15v6l6-3z" />
+      </svg>
+    )
+  }
+  if (type === 'music') {
+    return (
+      <svg viewBox="0 0 32 32">
+        <path d="M19 6v17.2a4.2 4.2 0 1 1-2.5-3.8V10l10-2v12.2a4.2 4.2 0 1 1-2.5-3.8V6.5z" />
+      </svg>
+    )
+  }
+  if (type === 'book') {
+    return (
+      <svg viewBox="0 0 32 32">
+        <path d="M16 9.3c-3.2-2.7-7.3-3.2-11-2.2v17c3.8-1 7.8-.5 11 2.2 3.2-2.7 7.2-3.2 11-2.2v-17c-3.7-1-7.8-.5-11 2.2z" />
+        <path d="M16 9.5v16.7" />
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 32 32">
+      <path d="M12 20 20 12" />
+      <path d="M10.2 22.4 8 24.6a5 5 0 0 1-7-7l6-6a5 5 0 0 1 7.1 0" transform="translate(3 0)" />
+      <path d="m21.8 9.6 2.2-2.2a5 5 0 0 1 7 7l-6 6a5 5 0 0 1-7.1 0" transform="translate(-3 0)" />
+    </svg>
+  )
+}

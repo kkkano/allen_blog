@@ -1715,6 +1715,11 @@
   dependencies:
     langium "3.3.1"
 
+"@neondatabase/serverless@^1.2.2":
+  version "1.2.2"
+  resolved "https://registry.npmjs.org/@neondatabase/serverless/-/serverless-1.2.2.tgz"
+  integrity sha512-Zkq+/V9o34IKntqe8c0JMjxQ+MLF/t695x4IXHMKchHk/rn8rqpC1oZ3qouh1UFMDr/nRlrCtSlcsaxTmeclJg==
+
 "@next/bundle-analyzer@15.1.7":
   version "15.1.7"
   resolved "https://registry.npmjs.org/@next/bundle-analyzer/-/bundle-analyzer-15.1.7.tgz"
