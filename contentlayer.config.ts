@@ -357,44 +357,60 @@ function rehypeStatusSymbols() {
   }
 }
 
-function createSearchIndex(allBlogs) {
+function createSearchIndex(
+  allBlogs,
+  allBlogEns: Array<{ slug: string; title?: string; summary?: string }> = []
+) {
   if (
     siteMetadata?.search?.provider === 'kbar' &&
     siteMetadata.search.kbarConfig.searchDocumentsPath
   ) {
-    const slimPosts = allCoreContent(sortPosts(allBlogs)).map((post) => ({
+    const sorted = allCoreContent(sortPosts(allBlogs))
+    const enBySlug = new Map(allBlogEns.map((post) => [post.slug, post]))
+    const slimPosts = sorted.map((post) => ({
       path: post.path,
       title: post.title,
       date: post.date,
       summary: post.summary || '',
       tags: post.tags || [],
     }))
-    writeFileSync(
-      `public/${path.basename(siteMetadata.search.kbarConfig.searchDocumentsPath)}`,
-      JSON.stringify(slimPosts)
-    )
-    console.log('Local search index generated...')
+    const slimPostsEn = sorted.map((post) => {
+      const translated = enBySlug.get(post.slug)
+      return {
+        path: post.path,
+        title: translated?.title || post.title,
+        date: post.date,
+        summary: translated?.summary || post.summary || '',
+        tags: post.tags || [],
+      }
+    })
+    const baseName = path.basename(siteMetadata.search.kbarConfig.searchDocumentsPath)
+    writeFileSync(`public/${baseName}`, JSON.stringify(slimPosts))
+    writeFileSync(`public/${baseName.replace(/\.json$/, '.en.json')}`, JSON.stringify(slimPostsEn))
+    console.log('Local search index (zh + en) generated...')
   }
+}
+
+const blogFields = {
+  title: { type: 'string' as const, required: true },
+  date: { type: 'date' as const, required: true },
+  tags: { type: 'list' as const, of: { type: 'string' as const }, default: [] },
+  lastmod: { type: 'date' as const },
+  draft: { type: 'boolean' as const },
+  comments: { type: 'boolean' as const, default: false },
+  summary: { type: 'string' as const },
+  images: { type: 'json' as const },
+  authors: { type: 'list' as const, of: { type: 'string' as const } },
+  layout: { type: 'string' as const },
+  bibliography: { type: 'string' as const },
+  canonicalUrl: { type: 'string' as const },
 }
 
 export const Blog = defineDocumentType(() => ({
   name: 'Blog',
   filePathPattern: 'blog/**/*.mdx',
   contentType: 'mdx',
-  fields: {
-    title: { type: 'string', required: true },
-    date: { type: 'date', required: true },
-    tags: { type: 'list', of: { type: 'string' }, default: [] },
-    lastmod: { type: 'date' },
-    draft: { type: 'boolean' },
-    comments: { type: 'boolean', default: false },
-    summary: { type: 'string' },
-    images: { type: 'json' },
-    authors: { type: 'list', of: { type: 'string' } },
-    layout: { type: 'string' },
-    bibliography: { type: 'string' },
-    canonicalUrl: { type: 'string' },
-  },
+  fields: blogFields,
   computedFields: {
     ...computedFields,
     structuredData: {
@@ -413,6 +429,52 @@ export const Blog = defineDocumentType(() => ({
         keywords: doc.tags,
         publisher: { '@type': 'Person', name: siteMetadata.author, url: siteMetadata.siteUrl },
       }),
+    },
+  },
+}))
+
+export const BlogEn = defineDocumentType(() => ({
+  name: 'BlogEn',
+  filePathPattern: 'blog-en/**/*.mdx',
+  contentType: 'mdx',
+  fields: {
+    ...blogFields,
+    sourceHash: { type: 'string' },
+  },
+  computedFields: {
+    readingTime: { type: 'json', resolve: (doc) => readingTime(doc.body.raw) },
+    slug: {
+      type: 'string',
+      resolve: (doc) => doc._raw.flattenedPath.replace(/^blog-en\//, ''),
+    },
+    path: {
+      type: 'string',
+      resolve: (doc) => `blog/${doc._raw.flattenedPath.replace(/^blog-en\//, '')}`,
+    },
+    filePath: {
+      type: 'string',
+      resolve: (doc) => doc._raw.sourceFilePath,
+    },
+    toc: { type: 'json', resolve: (doc) => extractTocHeadings(doc.body.raw) },
+    structuredData: {
+      type: 'json',
+      resolve: (doc) => {
+        const canonicalPath = `blog/${doc._raw.flattenedPath.replace(/^blog-en\//, '')}`
+        return {
+          '@context': 'https://schema.org',
+          '@type': 'BlogPosting',
+          headline: doc.title,
+          datePublished: doc.date,
+          dateModified: doc.lastmod || doc.date,
+          description: doc.summary,
+          image: doc.images ? doc.images[0] : siteMetadata.socialBanner,
+          url: `${siteMetadata.siteUrl}/${encodeURI(canonicalPath)}`,
+          mainEntityOfPage: `${siteMetadata.siteUrl}/${encodeURI(canonicalPath)}`,
+          inLanguage: 'en',
+          keywords: doc.tags,
+          publisher: { '@type': 'Person', name: siteMetadata.author, url: siteMetadata.siteUrl },
+        }
+      },
     },
   },
 }))
@@ -438,7 +500,7 @@ export const Authors = defineDocumentType(() => ({
 
 export default makeSource({
   contentDirPath: 'data',
-  documentTypes: [Blog, Authors],
+  documentTypes: [Blog, BlogEn, Authors],
   mdx: {
     cwd: process.cwd(),
     remarkPlugins: [
@@ -472,8 +534,8 @@ export default makeSource({
     ],
   },
   onSuccess: async (importData) => {
-    const { allBlogs } = await importData()
+    const { allBlogs, allBlogEns } = await importData()
     createTagCount(allBlogs)
-    createSearchIndex(allBlogs)
+    createSearchIndex(allBlogs, allBlogEns)
   },
 })

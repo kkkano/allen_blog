@@ -1,14 +1,15 @@
 import type { CoreContent } from 'pliny/utils/contentlayer'
-import type { Blog } from 'contentlayer/generated'
+import type { AnyBlog } from '@/lib/posts'
+import { getMessages, type Locale } from '@/lib/i18n'
 import Icon from './Icon'
 import Link from './Link'
 import Tag from './Tag'
 
-export type Entry = Pick<CoreContent<Blog>, 'path' | 'date' | 'title' | 'summary' | 'tags'> & {
+export type Entry = Pick<CoreContent<AnyBlog>, 'path' | 'date' | 'title' | 'summary' | 'tags'> & {
   readingTime: { minutes: number }
 }
 
-export function toPostEntry(post: CoreContent<Blog>): Entry {
+export function toPostEntry(post: CoreContent<AnyBlog>): Entry {
   return {
     path: post.path,
     date: post.date,
@@ -19,7 +20,14 @@ export function toPostEntry(post: CoreContent<Blog>): Entry {
   }
 }
 
-export function PostMeta({ post }: { post: Pick<Entry, 'date' | 'readingTime'> }) {
+export function PostMeta({
+  post,
+  locale = 'zh',
+}: {
+  post: Pick<Entry, 'date' | 'readingTime'>
+  locale?: Locale
+}) {
+  const t = getMessages(locale)
   const date = post.date.slice(0, 10)
   return (
     <div className="meta">
@@ -29,13 +37,22 @@ export function PostMeta({ post }: { post: Pick<Entry, 'date' | 'readingTime'> }
       </time>
       <span>
         <Icon name="clock" size={14} />
-        {Math.ceil(post.readingTime.minutes)} 分钟
+        {t.minuteRead(Math.ceil(post.readingTime.minutes))}
       </span>
     </div>
   )
 }
 
-export function PostTags({ tags, max }: { tags: string[]; max?: number }) {
+export function PostTags({
+  tags,
+  max,
+  locale = 'zh',
+}: {
+  tags: string[]
+  max?: number
+  locale?: Locale
+}) {
+  const t = getMessages(locale)
   const visible = typeof max === 'number' && tags.length > max ? tags.slice(0, max) : tags
   const hiddenCount = tags.length - visible.length
   return (
@@ -44,7 +61,7 @@ export function PostTags({ tags, max }: { tags: string[]; max?: number }) {
         <Tag text={tag} key={tag} />
       ))}
       {hiddenCount > 0 && (
-        <span className="tag-more" aria-label={`其余 ${hiddenCount} 个标签`}>
+        <span className="tag-more" aria-label={t.moreTagsAria(hiddenCount)}>
           +{hiddenCount}
         </span>
       )}
@@ -52,21 +69,22 @@ export function PostTags({ tags, max }: { tags: string[]; max?: number }) {
   )
 }
 
-export default function PostList({ posts }: { posts: Entry[] }) {
-  if (!posts.length) return <p>暂无文章</p>
+export default function PostList({ posts, locale = 'zh' }: { posts: Entry[]; locale?: Locale }) {
+  const t = getMessages(locale)
+  if (!posts.length) return <p>{t.noPosts}</p>
   return (
     <div className="posts">
       {posts.map((post) => (
         <article className="entry" key={post.path}>
           <div className="entry-body">
-            <PostMeta post={post} />
+            <PostMeta post={post} locale={locale} />
             <h3>
               <Link className="post-link" href={`/${post.path}`} prefetch={false}>
                 {post.title}
               </Link>
             </h3>
             {post.summary && <p className="summary">{post.summary}</p>}
-            <PostTags tags={post.tags} max={5} />
+            <PostTags tags={post.tags} max={5} locale={locale} />
           </div>
         </article>
       ))}

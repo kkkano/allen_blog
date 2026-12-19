@@ -7,12 +7,13 @@ import siteMetadata from '@/data/siteMetadata'
 import Icon from './Icon'
 import MenuPopover from './MenuPopover'
 import { useMotion } from './Motion'
+import { useLocale } from './LocaleProvider'
 
 const modes = [
-  { value: 'light', label: '浅色', icon: 'sun' },
-  { value: 'dark', label: '深色', icon: 'moon' },
-  { value: 'gradient', label: '渐变', icon: 'gradient' },
-  { value: 'system', label: '跟随系统', icon: 'system' },
+  { value: 'light', icon: 'sun' },
+  { value: 'dark', icon: 'moon' },
+  { value: 'gradient', icon: 'gradient' },
+  { value: 'system', icon: 'system' },
 ] as const
 
 const themeClasses = ['light', 'dark', 'gradient'] as const
@@ -33,6 +34,7 @@ function applyThemeClassSync(mode: string) {
 export default function ThemeSwitch() {
   const { theme, setTheme } = useTheme()
   const { enabled, reduced, toggle } = useMotion()
+  const { t } = useLocale()
   const [mounted, setMounted] = useState(false)
   const activeTransitionRef = useRef<ViewTransition | null>(null)
   useEffect(() => setMounted(true), [])
@@ -99,8 +101,8 @@ export default function ThemeSwitch() {
   }
   return (
     <MenuPopover
-      buttonLabel="切换主题"
-      buttonTitle={`外观 · ${current.label}`}
+      buttonLabel={t.themeLabel}
+      buttonTitle={`${t.themePrefix} · ${t.themeModes[current.value]}`}
       dataPopup="themes"
       buttonContent={<Icon name={current.icon} />}
       panelId="themes"
@@ -116,7 +118,7 @@ export default function ThemeSwitch() {
               onClick={(event) => change(mode.value, event, close)}
             >
               <Icon name={mode.icon} size={17} />
-              {mode.label}
+              {t.themeModes[mode.value]}
               <Icon name="check" size={15} />
             </button>
           ))}
@@ -127,7 +129,7 @@ export default function ThemeSwitch() {
             disabled={reduced}
             onClick={toggle}
           >
-            <span>{reduced ? '跟随系统减弱动效' : '交互动效'}</span>
+            <span>{reduced ? t.motionReduced : t.motionEnabled}</span>
             <i />
           </button>
         </>

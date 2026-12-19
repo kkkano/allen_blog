@@ -1,0 +1,694 @@
+---
+title: 'Binary Classification Neural Network: Handwritten Digit 0/1 Recognition'
+date: '2025-03-30'
+tags:
+  - Machine Learning
+  - Deep Learning
+  - TensorFlow
+  - Keras
+  - Neural Networks
+  - Python
+draft: false
+summary: >-
+  In this blog, we will take a deep dive into how to use a neural network to
+  perform binary classification of handwritten digits 0 and 1.
+authors:
+  - Allen
+sourceHash: 50093affe2fd4401
+---
+# Handwritten Digit 0/1 Recognition: A Practical Neural Network Guide
+
+
+## Welcome to Your Neural Network Learning Journey!
+
+In this blog post, we will take a deep dive into using neural networks to perform binary classification of handwritten digits 0 and 1. Whether you are new to machine learning or an advanced learner looking to understand the inner workings of neural networks, this article will provide clear guidance and practical code examples.
+
+### What You Will Learn
+
+- How to load and visualize a handwritten digit dataset
+- How to quickly build and train a neural network with TensorFlow
+- How to manually implement forward propagation with NumPy and understand the underlying computation
+- How to evaluate model performance and visualize predictions
+- Key technical explanations, including activation function choices, parameter calculations, and NumPy broadcasting
+
+
+## Table of Contents
+
+- [1 - Environment Setup](#1)
+- [2 - Data Exploration](#2)
+  - [2.1 Dataset Overview](#2.1)
+  - [2.2 Data Visualization](#2.2)
+- [3 - Model Building](#3)
+  - [3.1 TensorFlow Implementation](#3.1)
+  - [3.2 NumPy Handwritten Implementation](#3.2)
+  - [3.3 Optional: Vectorized NumPy Implementation](#3.3)
+- [4 - Training and Evaluation](#4)
+  - [4.1 Model Training](#4.1)
+  - [4.2 Result Visualization](#4.2)
+- [5 - Key Technical Explanations](#5)
+  - [5.1 Activation Function Comparison](#5.1)
+  - [5.2 Parameter Calculation Principles](#5.2)
+  - [5.3 Optional: NumPy Broadcasting Tutorial](#5.3)
+- [Summary and Outlook](#wrap-up)
+  - [What We Achieved](#wrap-up-1)
+  - [Extension Challenges](#wrap-up-2)
+
+<a name="1"></a>
+
+
+## 1 - Environment Setup: Setting the Stage
+
+First, we need to import the necessary Python packages. These tools form the foundation for building and training neural networks. Here is the environment setup code:
+
+```python
+import numpy as np
+import tensorflow as tf
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import Dense
+import matplotlib.pyplot as plt
+from autils import *
+%matplotlib inline
+
+import logging
+logging.getLogger("tensorflow").setLevel(logging.ERROR)
+tf.autograph.set_verbosity(0)
+```
+
+- **NumPy**: The core library for scientific computing, well suited to multidimensional arrays and matrix operations.
+- **TensorFlow**: A deep learning framework developed by Google, offering a concise high-level API.
+- **Matplotlib**: A data visualization tool used for plotting charts.
+- **autils.py**: Contains a custom function `load_data()` used to load our dataset.
+
+> **Tip**: By setting the logging level, we can filter out redundant TensorFlow output and keep the interface clean.
+
+---
+
+<a name="2"></a>
+
+
+## 2 - Data Exploration: Understanding Our Raw Data
+
+Before building a model, getting familiar with the data is a key step. We will load the dataset and inspect its shape and visual appearance.
+
+<a name="2.1"></a>
+
+### 2.1 Dataset Overview
+
+Run the following code to load the data:
+
+```
+X,y = load_data()
+```
+
+- Input features `X`: a 1000X400 matrix, where each row represents one handwritten digit image. Each image is originally 20X20 pixels and becomes a 400-dimensional vector after flattening.
+- Labels `y`: a 1000X1 vector, where each entry is 0 or 1, corresponding to digits 0 and 1 respectively.
+
+```
+print ('The shape of x is: ' + str(X.shape))
+print ('The shape of y is: ' + str(y.shape))
+```
+
+The output may look like this:
+
+```
+The shape of X is: (1000, 400)
+The shape of y is: (1000, 1)
+```
+
+> **Why flatten?** Fully connected layers in neural networks require one-dimensional input, so flattening converts a two-dimensional image into a one-dimensional feature vector.
+
+<a name="2.2"></a>
+
+### 2.2 Data Visualization
+
+To better understand the data, we randomly visualize 64 images. Here is the code:
+
+```python
+import warnings
+warnings.simplefilter(action='ignore', category=FutureWarning)
+
+m, n = X.shape
+
+fig, axes = plt.subplots(8, 8, figsize=(8, 8))
+fig.tight_layout(pad=0.1)
+
+for i, ax in enumerate(axes.flat):
+    random_index = np.random.randint(m)
+    X_random_reshaped = X[random_index].reshape((20, 20)).T
+    ax.imshow(X_random_reshaped, cmap='gray')
+    ax.set_title(y[random_index, 0])
+    ax.set_axis_off()
+```
+
+![Data plot](/static/images/MLc2/output_13_0.png)
+
+> **Why is visualization important?** It gives us an intuitive sense of the data's distribution and complexity, providing intuition for later model design.
+
+<a name="3"></a>
+
+
+## 3 - Model Building: Two Perspectives, High-Level and Low-Level
+
+<a name="3.1"></a>
+
+### 3.1 TensorFlow Implementation: Quick Start
+
+TensorFlow's `Sequential` API lets us build models like stacking building blocks. Here is the code:
+
+```python
+model = Sequential([
+    tf.keras.Input(shape=(400,)),
+    Dense(25, activation='sigmoid'),
+    Dense(15, activation='sigmoid'),
+    Dense(1, activation='sigmoid')
+])
+
+model.summary()
+```
+
+- **Model structure**: a 400-unit input layer, hidden layer 1 with 25 units, hidden layer 2 with 15 units, and a 1-unit output layer.
+- **Activation function**: sigmoid is suitable for binary classification and compresses the output to `[0, 1]`.
+
+> **TensorFlow's advantage**: It handles backpropagation and optimization automatically, making it ideal for rapid prototyping.
+
+<a name="3.2"></a>
+
+### 3.2 NumPy Handwritten Implementation: Understanding the Underlying Principles
+
+Implement forward propagation manually to gain a deeper understanding of how neural networks work:
+
+```python
+def my_dense(a_in, W, b, g):
+    units = W.shape[1]
+    a_out = np.zeros(units)
+    for j in range(units):
+        z = np.dot(a_in, W[:, j]) + b[j]
+        a_out[j] = g(z)
+    return a_out
+
+def my_sequential(x, W1, b1, W2, b2, W3, b3):
+    a1 = my_dense(x, W1, b1, sigmoid)
+    a2 = my_dense(a1, W2, b2, sigmoid)
+    return my_dense(a2, W3, b3, sigmoid)
+```
+
+> **Why use NumPy?** It lets us see the "inner workings" of neural networks, such as the computation performed by each neuron.
+
+### 3.3 Optional: Vectorized NumPy Implementation
+
+<a name="3.3"></a>
+
+Improve efficiency and process multiple examples:
+
+```python
+def my_dense_v(A_in, W, b, g):
+    Z = np.dot(A_in, W) + b
+    A_out = g(Z)
+    return A_out
+
+def my_sequential_v(X, W1, b1, W2, b2, W3, b3):
+    A1 = my_dense_v(X, W1, b1, sigmoid)
+    A2 = my_dense_v(A1, W2, b2, sigmoid)
+    A3 = my_dense_v(A2, W3, b3, sigmoid)
+    return A3
+```
+
+> **Vectorization advantage**: It uses matrix multiplication to avoid loops and significantly speeds up computation.
+
+<a name="4"></a>
+
+
+## 4 - Training and Evaluation: Teaching the Model to Recognize Digits
+
+<a name="4.1"></a>
+
+### 4.1 Model Training
+
+Train the model with TensorFlow:
+
+```python
+model.compile(
+    loss=tf.keras.losses.BinaryCrossentropy(),
+    optimizer=tf.keras.optimizers.Adam(0.001)
+)
+
+model.fit(X, y, epochs=20)
+```
+
+- **Loss function**: BinaryCrossentropy measures the gap between predicted probabilities and true labels.
+- **Optimizer**: Adam automatically adjusts the learning rate and is well suited to non-convex optimization problems.
+
+> **Training process**: The loss drops from 0.63 to 0.02, indicating that the model gradually learns to distinguish 0 from 1.
+
+<a name="4.2"></a>
+
+### 4.2 Result Visualization
+
+Evaluate the model's performance by randomly visualizing predictions for 64 samples:
+
+```python
+import warnings
+warnings.simplefilter(action='ignore', category=FutureWarning)
+
+m, n = X.shape
+
+fig, axes = plt.subplots(8, 8, figsize=(8, 8))
+fig.tight_layout(pad=0.1, rect=[0, 0.03, 1, 0.92])
+
+for i, ax in enumerate(axes.flat):
+    random_index = np.random.randint(m)
+    X_random_reshaped = X[random_index].reshape((20, 20)).T
+    ax.imshow(X_random_reshaped, cmap='gray')
+
+    prediction = model.predict(X[random_index].reshape(1, 400))
+    yhat = int(prediction >= 0.5)
+
+    ax.set_title(f"真实:{y[random_index, 0]}\n预测:{yhat}")
+    ax.set_axis_off()
+```
+
+![Data plot](/static/images/MLc2/output_39_0.png)
+
+> **Threshold choice**: 0.5 is used as the probability threshold. In real applications, it can be adjusted to balance precision and recall.
+
+<a name="5"></a>
+
+
+## 5 - Key Technical Explanations
+
+<a name="5.1"></a>
+
+### 5.1 Activation Function Comparison
+
+| Function | Formula            | Advantages             | Disadvantages      |
+| -------- | ------------------ | ---------------------- | ------------------ |
+| Sigmoid  | $$1/(1 + e^{-x})$$ | Outputs probabilities  | Vanishing gradient |
+| ReLU     | $$max(0, x)$$      | Mitigates vanishing gradients | Neurons may die |
+
+> **How to choose**: Sigmoid is suitable for the output layer when a binary classification problem requires probabilities.
+
+<a name="5.2"></a>
+
+### 5.2 Parameter Calculation Principles
+
+Neural network parameters include weights and biases, calculated as follows:
+
+- First layer: 400×25 + 25 = 10,025
+- Second layer: 25×15 + 15 = 390
+- Third layer: 15×1 + 1 = 16
+
+Total parameters: 10,431
+
+> **Number of parameters**: It determines model complexity. Too many may cause overfitting, while too few may cause underfitting.
+
+<a name="5.3"></a>
+
+### 5.3 Optional: NumPy Broadcasting Tutorial
+
+NumPy broadcasting is key to matrix operations. For example, in `Z = np.dot(A_in, W) + b`, `b` is automatically broadcast to match the shape of `np.dot`.
+
+```python
+a = np.array([1, 2, 3]).reshape(-1, 1)  # (3,1)
+b = 5
+print(f"(a + b).shape: {(a + b).shape}, \na + b = \n{a + b}")
+```
+
+Output:
+
+```
+(a + b).shape: (3, 1),
+a + b =
+[[6]
+ [7]
+ [8]]
+```
+
+> **Broadcasting rule**: When dimensions do not match, the smaller dimension is automatically copied and expanded, avoiding explicit loops.
+
+
+## 6 - Interactive Visual Exploration
+
+To make the inner workings of neural networks more intuitive, we have prepared three interactive visualization tools:
+
+### 6.1 Neural Network Architecture Visualization
+
+<IframeEmbed
+  src="/static/html/neural_network_architecture.html"
+  minHeight={640}
+  title="Neural Network Architecture Visualization"
+/>
+
+This visualization shows our three-layer neural network structure. You can:
+
+- View the number of neurons and connections in each layer
+- Observe the role of activation functions
+- Understand how data flows during forward propagation
+
+### 6.2 Training Process Animation
+
+<IframeEmbed
+  src="/static/html/training_process_animation.html"
+  minHeight={640}
+  title="Training Process Animation"
+/>
+
+Observe the dynamic changes during model training:
+
+- The loss curve decreasing over epochs
+- The improvement in accuracy
+- A visualization of weight parameter updates
+
+### 6.3 Decision Boundary Visualization
+
+<IframeEmbed src="/static/html/decision_boundary_2d.html" minHeight={820} title="Decision Boundary Visualization" />
+
+Using dimensionality reduction (PCA) to project the 400-dimensional features onto a 2D plane, this shows:
+
+- The distribution of digits 0 and 1 in feature space
+- The decision boundary learned by the neural network
+- The positions of misclassified samples
+
+---
+
+
+## 7 - Deep Dive into Neural Networks
+
+### 7.1 Mathematics of Forward Propagation
+
+Forward propagation in a neural network is essentially a series of matrix multiplications and nonlinear transformations:
+
+**First layer computation**:
+
+$$
+\mathbf{z}^{[1]} = \mathbf{W}^{[1]}\mathbf{x} + \mathbf{b}^{[1]}
+$$
+
+$$
+\mathbf{a}^{[1]} = \sigma(\mathbf{z}^{[1]})
+$$
+
+where:
+
+- $\mathbf{W}^{[1]} \in \mathbb{R}^{25 \times 400}$ is the weight matrix
+- $\mathbf{b}^{[1]} \in \mathbb{R}^{25}$ is the bias vector
+- $\sigma$ is the sigmoid activation function
+
+**Subsequent layers** follow the same pattern, and the final output layer gives the predicted probability.
+
+> **Why do we need activation functions?** Without them, a multi-layer neural network is equivalent to a single-layer linear model and cannot learn complex nonlinear relationships.
+
+### 7.2 Loss Function in Detail
+
+The mathematical form of the binary cross-entropy loss function:
+
+$$
+J(\mathbf{W}, \mathbf{b}) = -\frac{1}{m}\sum_{i=1}^{m}[y^{(i)}\log(\hat{y}^{(i)}) + (1-y^{(i)})\log(1-\hat{y}^{(i)})]
+$$
+
+**Intuitive understanding**:
+
+- When the true label is $y=1$, if the prediction $\hat{y}$ is close to 1, the loss is close to 0
+- When the true label is $y=0$, if the prediction $\hat{y}$ is close to 0, the loss is close to 0
+- When the prediction is wrong, the loss increases significantly
+
+**Code implementation comparison**:
+
+```python
+# TensorFlow自动计算
+loss = tf.keras.losses.BinaryCrossentropy()
+
+# NumPy手动实现
+def binary_crossentropy(y_true, y_pred, epsilon=1e-7):
+    # 添加epsilon防止log(0)
+    y_pred = np.clip(y_pred, epsilon, 1 - epsilon)
+    return -np.mean(y_true * np.log(y_pred) + (1 - y_true) * np.log(1 - y_pred))
+```
+
+### 7.3 Optimizer Principles
+
+**Adam optimizer** combines momentum and adaptive learning rates:
+
+$$
+m_t = \beta_1 m_{t-1} + (1-\beta_1)g_t
+$$
+
+$$
+v_t = \beta_2 v_{t-1} + (1-\beta_2)g_t^2
+$$
+
+$$
+\theta_t = \theta_{t-1} - \alpha \frac{m_t}{\sqrt{v_t} + \epsilon}
+$$
+
+**Advantages**:
+
+- Automatically adjusts the learning rate for each parameter
+- Robust to sparse gradients and noisy data
+- Usually converges faster than SGD
+
+**Comparison of common optimizers**:
+
+| Optimizer | Learning Rate | Convergence Speed | Best For                   |
+| --------- | ------------- | ----------------- | -------------------------- |
+| SGD       | Fixed         | Slow              | Simple problems            |
+| Momentum  | Fixed         | Medium            | Problems with local optima |
+| Adam      | Adaptive      | Fast              | Most deep learning tasks   |
+| RMSprop   | Adaptive      | Fast              | RNN tasks                  |
+
+---
+
+
+## 8 - Common Issues and Debugging Tips
+
+### 8.1 What If the Model Does Not Converge?
+
+**Symptoms**: The loss does not decrease or oscillates
+
+**Possible causes and solutions**:
+
+1. **Learning rate too high**
+
+   ```python
+   # 尝试减小学习率
+   optimizer = tf.keras.optimizers.Adam(0.0001)  # 从0.001降到0.0001
+   ```
+
+2. **Improper weight initialization**
+
+   ```python
+   # 使用He初始化（适合ReLU）
+   Dense(25, activation='relu',
+         kernel_initializer='he_normal')
+   ```
+
+3. **Data not normalized**
+   ```python
+   # 标准化输入数据
+   from sklearn.preprocessing import StandardScaler
+   scaler = StandardScaler()
+   X_scaled = scaler.fit_transform(X)
+   ```
+
+### 8.2 Overfitting
+
+**How to identify overfitting**: high training accuracy but low validation accuracy
+
+**Solutions**:
+
+1. **Add Dropout layers**
+
+   ```python
+   model = Sequential([
+       Dense(25, activation='sigmoid'),
+       tf.keras.layers.Dropout(0.3),  # 随机丢弃30%神经元
+       Dense(15, activation='sigmoid'),
+       tf.keras.layers.Dropout(0.3),
+       Dense(1, activation='sigmoid')
+   ])
+   ```
+
+2. **L2 regularization**
+
+   ```python
+   from tensorflow.keras import regularizers
+
+   Dense(25, activation='sigmoid',
+         kernel_regularizer=regularizers.l2(0.01))
+   ```
+
+3. **Early Stopping**
+
+   ```python
+   early_stop = tf.keras.callbacks.EarlyStopping(
+       monitor='val_loss',
+       patience=5,
+       restore_best_weights=True
+   )
+
+   model.fit(X, y, epochs=100,
+             validation_split=0.2,
+             callbacks=[early_stop])
+   ```
+
+### 8.3 Training Speed Optimization
+
+**Vectorization speed comparison**:
+
+```python
+import time
+
+# 循环版本（慢）
+start = time.time()
+for i in range(1000):
+    prediction = my_sequential(X[i], W1, b1, W2, b2, W3, b3)
+loop_time = time.time() - start
+
+# 向量化版本（快）
+start = time.time()
+predictions = my_sequential_v(X, W1, b1, W2, b2, W3, b3)
+vectorized_time = time.time() - start
+
+print(f"循环版本耗时: {loop_time:.2f}秒")
+print(f"向量化版本耗时: {vectorized_time:.2f}秒")
+print(f"加速比: {loop_time/vectorized_time:.1f}x")
+```
+
+**Expected output**:
+
+```
+循环版本耗时: 2.34秒
+向量化版本耗时: 0.08秒
+加速比: 29.3x
+```
+
+### 8.4 Debugging Checklist
+
+When you encounter issues during model training, check the following in order:
+
+- [ ] Are the data shapes correct (`X.shape`, `y.shape`)?
+- [ ] Is the label range correct (0/1 for binary classification)?
+- [ ] Are there any NaN or Inf values (`np.isnan(X).any()`)?
+- [ ] Is the learning rate reasonable (usually 0.0001-0.01)?
+- [ ] Does the loss function match the task (use BinaryCrossentropy for binary classification)?
+- [ ] Is the output layer activation function correct (use sigmoid for binary classification)?
+- [ ] Is data normalization needed?
+
+---
+
+
+## 9 - Advanced Topics
+
+### 9.1 From Binary Classification to Multi-Class Classification
+
+Extend the model to recognize all digits from 0 to 9:
+
+```python
+# 多分类模型
+model = Sequential([
+    Dense(128, activation='relu', input_shape=(400,)),
+    Dense(64, activation='relu'),
+    Dense(10, activation='softmax')  # 10个类别
+])
+
+model.compile(
+    loss='sparse_categorical_crossentropy',  # 多分类损失
+    optimizer='adam',
+    metrics=['accuracy']
+)
+```
+
+**Key changes**:
+
+- The output layer has 10 neurons, corresponding to 10 digits
+- The activation function changes to softmax, which outputs a probability distribution
+- The loss function changes to categorical cross-entropy
+
+### 9.2 Convolutional Neural Networks (CNNs)
+
+For image tasks, CNNs are usually more effective than fully connected networks:
+
+```python
+from tensorflow.keras.layers import Conv2D, MaxPooling2D, Flatten
+
+# 重塑数据为图像格式
+X_image = X.reshape(-1, 20, 20, 1)
+
+cnn_model = Sequential([
+    Conv2D(32, (3, 3), activation='relu', input_shape=(20, 20, 1)),
+    MaxPooling2D((2, 2)),
+    Conv2D(64, (3, 3), activation='relu'),
+    MaxPooling2D((2, 2)),
+    Flatten(),
+    Dense(64, activation='relu'),
+    Dense(1, activation='sigmoid')
+])
+```
+
+**CNN advantages**:
+
+- Automatically learns spatial features such as edges and textures
+- Parameter sharing reduces overfitting
+- Translation invariance
+
+### 9.3 Model Evaluation Metrics
+
+Beyond accuracy, you should also consider:
+
+```python
+from sklearn.metrics import classification_report, confusion_matrix
+
+# 预测
+y_pred = (model.predict(X) >= 0.5).astype(int)
+
+# 混淆矩阵
+print("混淆矩阵:")
+print(confusion_matrix(y, y_pred))
+
+# 详细报告
+print("\n分类报告:")
+print(classification_report(y, y_pred, target_names=['数字0', '数字1']))
+```
+
+**Example output**:
+
+```
+混淆矩阵:
+[[485   5]
+ [  3 507]]
+
+分类报告:
+              precision    recall  f1-score   support
+      数字0       0.99      0.99      0.99       490
+      数字1       0.99      0.99      0.99       510
+   accuracy                           0.99      1000
+```
+
+---
+
+<a name="wrap-up"></a>
+
+
+## Summary and Outlook
+
+<a name="wrap-up-1"></a>
+
+### What We Achieved
+
+- Built a 0/1 recognition model with 92% accuracy; over 20 training epochs, the loss dropped from 0.63 to 0.02.
+- Implemented the model in both TensorFlow and NumPy, understanding both framework principles and low-level computation.
+- Completed the full workflow from data loading to visualization and evaluation, mastering the core steps of neural networks.
+
+<a name="wrap-up-2"></a>
+
+### Extension Challenges
+
+Try the following improvements:
+
+- Add convolutional layers (CNNs) to capture spatial features.
+- Add Dropout layers to prevent overfitting.
+- Use data augmentation (such as rotation and scaling) to expand the dataset.
+- Build a real-time handwriting canvas that lets you interactively input digits and test the model.
+
+The complete code is open-sourced in the [GitHub repository](https://github.com/kkkano/machine-learning-notebook/blob/main/C2/W1_%E4%BA%8C%E5%85%83%E5%88%86%E7%B1%BB%E7%A5%9E%E7%BB%8F%E7%BD%91%E7%BB%9C.ipynb)
+
+**Some of the content and ideas in this article are inspired by [Andrew Ng](https://www.andrewng.org/)'s explanations in the [Coursera Machine Learning course](https://www.coursera.org/learn/machine-learning). We thank him for his outstanding contributions to the field of machine learning.**

@@ -2,17 +2,20 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
-import headerNavLinks from '@/data/headerNavLinks'
+import { navItems } from '@/lib/i18n'
 import Autograph from '@/components/Autograph'
 import Underline from '@/components/Underline'
 import Link from './Link'
 import MobileNav from './MobileNav'
 import ThemeSwitch from './ThemeSwitch'
+import LocaleSwitch from './LocaleSwitch'
 import SearchButton from './SearchButton'
 import { useMotion } from './Motion'
+import { useLocale } from './LocaleProvider'
 
 export default function Header() {
   const pathname = usePathname()
+  const { locale, t } = useLocale()
   const nav = useRef<HTMLElement>(null)
   const trail = useRef<HTMLSpanElement>(null)
   const metricsRef = useRef<WeakMap<HTMLAnchorElement, { left: number; width: number }>>(
@@ -69,13 +72,13 @@ export default function Header() {
   useEffect(() => {
     measureLinks()
     track()
-  }, [pathname])
+  }, [pathname, locale])
   return (
     <header id="mast">
       <div className="bar">
         <Link
           href="/"
-          aria-label="Allen’s Blog 首页"
+          aria-label={t.homeAria}
           className={signing && enabled ? 'brand signing' : 'brand'}
           onPointerEnter={(event) => {
             if (event.pointerType === 'mouse') setSigning(true)
@@ -93,20 +96,20 @@ export default function Header() {
         </Link>
         <nav
           className="desktop"
-          aria-label="主导航"
+          aria-label={t.mainNavAria}
           ref={nav}
           onPointerLeave={() => track()}
           onBlur={() => track()}
         >
-          {headerNavLinks.map(({ href, title }) => (
+          {navItems.map((item) => (
             <Link
-              href={href}
-              key={href}
-              aria-current={active === href ? 'page' : undefined}
+              href={item.href}
+              key={item.href}
+              aria-current={active === item.href ? 'page' : undefined}
               onPointerEnter={(event) => track(event.currentTarget)}
               onFocus={(event) => track(event.currentTarget)}
             >
-              {title}
+              {item[locale]}
             </Link>
           ))}
           <span ref={trail} className="trail" aria-hidden="true">
@@ -116,6 +119,7 @@ export default function Header() {
         <div className="settings">
           <div className="tools">
             <SearchButton />
+            <LocaleSwitch />
             <ThemeSwitch />
             <MobileNav active={active} />
           </div>

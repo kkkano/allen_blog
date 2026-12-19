@@ -1,12 +1,12 @@
 import MomentsFeed, { type Moment } from '@/components/MomentsFeed'
 import { database } from '@/lib/db'
 import { genPageMetadata } from 'app/seo'
-
-export const revalidate = 60
+import { getLocale } from '@/lib/locale.server'
+import { getMessages } from '@/lib/i18n'
 
 export const metadata = genPageMetadata({
-  title: '片刻',
-  description: 'Allen 的片刻记录。',
+  title: 'Moments',
+  description: 'Allen’s moments and quick notes.',
   robots: { index: false, follow: false },
 })
 
@@ -28,13 +28,14 @@ async function loadInitialMoments(): Promise<Moment[] | null> {
 }
 
 export default async function MomentsPage() {
-  const initialMoments = await loadInitialMoments()
+  const [locale, initialMoments] = await Promise.all([getLocale(), loadInitialMoments()])
+  const t = getMessages(locale)
 
   return (
     <section className="column inner moments-page">
       <div className="page-head">
-        <h1>片刻</h1>
-        <p>先记下来，想明白了再说。</p>
+        <h1>{t.momentsTitle}</h1>
+        <p>{t.momentsSubtitle}</p>
       </div>
       <MomentsFeed initialMoments={initialMoments} />
     </section>

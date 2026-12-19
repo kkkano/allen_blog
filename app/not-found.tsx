@@ -1,15 +1,20 @@
 import Link from '@/components/Link'
 import Icon from '@/components/Icon'
+import { getLocale } from '@/lib/locale.server'
+import { getMessages } from '@/lib/i18n'
 
-export default function NotFound() {
+export default async function NotFound() {
+  const locale = await getLocale()
+  const t = getMessages(locale)
+
   return (
     <section className="column inner">
       <div className="page-head">
-        <h1>404 · 页面走丢了</h1>
+        <h1>{t.notFoundTitle}</h1>
       </div>
       <Link href="/" className="back">
         <Icon name="left" />
-        返回首页
+        {t.backHome}
       </Link>
     </section>
   )

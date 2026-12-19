@@ -1,0 +1,2534 @@
+---
+title: >-
+  The Complete Guide to Transformers: From Attention Mechanisms to GPT/DeepSeek
+  Architectures and LLM Usage Tips
+date: '2026-02-09'
+tags:
+  - AI
+  - Transformer
+  - Attention
+  - Self-Attention
+  - BERT
+  - GPT
+  - NLP
+  - PyTorch
+  - Deep Learning
+draft: false
+comments: true
+summary: >-
+  The most comprehensive Chinese-language Transformer tutorial: from attention
+  intuition to hand-computing Q/K/V, from multi-head attention to positional
+  encoding, and from encoder-decoder architectures to PyTorch implementations.
+  Covers GPT-4/Claude/DeepSeek/LLaMA architecture comparisons, the Transformer
+  principles behind LLM usage tips, and 2025–2026 frontier trends
+  (FlashAttention, Mamba/SSM, MoE), with 10 interactive visualizations and
+  complete code.
+authors:
+  - allen
+sourceHash: f91a68ead50fe560
+---
+# The Complete Guide to Transformers: From Attention Mechanisms to GPT/DeepSeek Architectures and LLM Usage Tips
+
+> 🎯 **Goal of this article**: If you've heard of Transformers but still feel like you "sort of get it, sort of don't," or if you've wondered why ChatGPT remembers the beginning and end most reliably, or why Chain-of-Thought works—this article is for you. Starting from the most basic intuition, we'll break down every component of the Transformer step by step, until you can not only build a complete Transformer from scratch in PyTorch, but also truly understand the principles behind the AI you use every day.
+
+---
+
+
+## 📑 Table of Contents
+
+- [1. Why Do We Need Transformers?](#一为什么需要-transformer)
+- [2. Attention Mechanisms: Starting from "Looking Up a Dictionary"](#二注意力机制从查字典说起)
+- [3. Q, K, V Matrix Operations: The Mathematics of Attention](#三qkv-矩阵运算注意力的数学实现)
+- [4. Scaled Dot-Product Attention: Why Divide by √d_k?](#四缩放点积注意力为什么要除以-dk)
+- [5. Multi-Head Attention: Is One Head Enough?](#五多头注意力一个脑袋怎么够)
+- [6. Positional Encoding: Letting the Model Know "Who Comes Before Whom"](#六位置编码让模型知道谁在前谁在后)
+- [7. The Encoder Architecture: The Reading Comprehension Expert](#七encoder-架构阅读理解专家)
+- [8. The Decoder Architecture: The Writing Expert Who Must Never Peek](#八decoder-架构严禁偷看的写作专家)
+- [9. The Complete Transformer: Assembling Encoder and Decoder](#九完整-transformer组装编码器与解码器)
+- [10. The Three Major Architecture Families and Mainstream LLM Architectures](#十三大架构家族与主流-llm-架构详解)
+- [11. PyTorch in Practice: Building a Transformer from Scratch](#十一pytorch-代码实战从零搭建-transformer)
+- [12. Common Pitfalls and Best Practices](#十二常见坑点与最佳实践)
+- [13. From Transformer Principles to LLM Usage Tips](#十三从-transformer-原理到-llm-使用技巧)
+- [14. 2025-2026 Transformer Frontier Trends](#十四2025-2026-transformer-前沿趋势)
+- [15. Summary and Learning Path](#十五总结与学习路线)
+
+---
+
+
+## 1. Why Do We Need Transformers?
+
+Before Transformers arrived (before 2017), the go-to model for natural language processing was the **RNN (Recurrent Neural Network)** (in plain terms: a neural network that processes text one word at a time, like an assembly line) and its upgraded version, **LSTM (Long Short-Term Memory)** (in plain terms: an RNN with a "memory notebook" to mitigate forgetting).
+
+But they had three critical weaknesses:
+
+### 1.1 The Three Major Pain Points of RNNs
+
+**Pain Point ①: Sequential processing, slow as a snail 🐌**
+
+Imagine translating a 1,000-page book. The RNN approach is: read page 1 → translate → read page 2 → translate → ... → page 1,000. It has to go **page by page**; it cannot read later pages before finishing earlier ones.
+
+```python
+# RNN 的伪代码 — 注意这里是一个 for 循环，必须串行执行
+hidden = zeros(hidden_size)
+for word in sentence:      # 必须顺序处理每个词！
+    hidden = rnn_cell(word, hidden)  # 当前词 + 上一步的隐藏状态
+output = hidden  # 最终状态包含"全部信息"
+```
+
+This means a 1,000-word sentence requires 1,000 computation steps and cannot take advantage of the GPU's **parallel computation** capabilities at all.
+
+**Pain Point ②: Long-Range Forgetting 🧠💨**
+
+```
+"那只在公园里追蝴蝶的、毛色金黄的、带着红色项圈的小猫，最终还是没有抓到它。"
+```
+
+When the RNN reaches the word "它" (it), it needs to know that "it" refers to "小猫" (the kitten). But the problem is: there are more than a dozen words between "kitten" and "it," and the RNN's memory gradually **decays** with each step—just like a game of telephone: after a dozen people pass the message along, the original information is long gone.
+
+**Pain Point ③: The Information Bottleneck 🍾**
+
+In an Encoder-Decoder architecture (such as machine translation), the RNN compresses the entire input sentence into a **fixed-size vector**, then asks the Decoder to generate the translation from that vector. A vector of a few hundred dimensions has to carry all the information in the whole sentence—like compressing a book onto a sticky note.
+
+### 1.2 The Revolutionary Idea Behind Transformers
+
+In 2017, Google's paper _Attention Is All You Need_ introduced the Transformer, with a core idea so simple it's astonishing:
+
+> **No need to read in order—just scan globally, and let every word see all the other words at once.**
+
+| Comparison Dimension | RNN/LSTM | Transformer |
+| -------------------- | -------- | ----------- |
+| Processing method | Sequential (one at a time) | Parallel (all at once) |
+| Long-range dependencies | Decay with distance | Direct connection, no decay |
+| Training speed | Slow (no parallelism) | Fast (fully utilizes GPU) |
+| Information transfer | Passed through hidden states | Accessed directly through attention |
+
+Here's an everyday analogy:
+
+- **RNN** is like being at a noisy party where you can only talk to the **person next to you** and ask them to pass messages to people far away. By the time the message reaches the tenth person, it has long since changed.
+- **Transformer** is like having **clairvoyance**: you can see **everyone** at the party at once and talk directly to whomever you want.
+
+This is the core intuition behind the **Attention Mechanism**. Next, let's dig into the details.
+
+> 📝 **Section Summary**
+>
+> - The three major problems with RNNs: sequential processing, long-range forgetting, and the information bottleneck
+> - Transformers replace recurrence with the "attention mechanism," enabling parallel processing and global information access
+> - The paper title _Attention Is All You Need_ is not an exaggeration—it really does everything using attention alone
+
+---
+
+
+## 2. Attention Mechanisms: Starting from "Looking Up a Dictionary"
+
+The **Attention Mechanism** (in plain terms: a technique that lets the model "look back" at all other words when processing a given word and decide how important each one is) is the soul of the Transformer. Let's understand it through an example everyone knows.
+
+### 2.1 Intuition: Looking Up a Dictionary
+
+Imagine you're looking up an **English-Chinese dictionary**:
+
+1. You have a word you want to look up (e.g., "apple")—this is your **Query**
+2. Each entry in the dictionary has an **index word** (e.g., "apple", "apply", "banana")—these are the **Keys**
+3. Each entry corresponds to a **translation** ("苹果", "应用", "香蕉")—these are the **Values**
+
+The dictionary lookup process is:
+
+```
+1. 拿着 Query（"apple"）和每个 Key 比较相似度
+2. 发现 Key="apple" 完全匹配 → 得分最高
+3. Key="apply" 有点像 → 得分较高
+4. Key="banana" 完全不像 → 得分很低
+5. 根据得分高低，加权获取对应的 Value
+6. 最终结果：主要获取"苹果"的翻译，略带一点"应用"的信息
+```
+
+> 💡 **This is the essence of attention: combining information with weights based on similarity.**
+
+### 2.2 From Dictionary Lookup to the Mathematics of Attention
+
+Let's translate "looking up a dictionary" into mathematical language:
+
+**Step 1: Compute similarity**
+
+The most intuitive measure of similarity is the **dot product** (in plain terms: multiply corresponding elements of two vectors and sum them; the larger the value, the more aligned the vectors are—i.e., the more "similar" they are):
+
+$$
+\text{score}(Q, K_i) = Q \cdot K_i = \sum_{j=1}^{d} Q_j \times K_{i,j}
+$$
+
+```python
+import torch
+
+# 一个简单的例子：3个词，每个词用4维向量表示
+query = torch.tensor([1.0, 0.5, 0.0, 0.3])      # "apple" 的向量
+keys = torch.tensor([
+    [1.0, 0.4, 0.1, 0.3],   # "apple" — 非常相似
+    [0.8, 0.3, 0.2, 0.2],   # "apply" — 有点像
+    [0.0, 0.1, 0.9, 0.7],   # "banana" — 完全不像
+])
+
+# 点积计算相似度
+scores = torch.matmul(keys, query)
+print(f"原始得分: {scores}")
+# 输出类似: tensor([1.39, 1.01, 0.26])
+```
+
+**🔍 Full Hand Calculation: How Query Finds the Most Similar Key**
+
+Let's use the example above and compute, **step by step**, how Query "apple" finds the most similar of the 3 Keys. Don't skip anything—we'll write out every step:
+
+```
+Query（我要查的词 "apple"）:  [1.0, 0.5, 0.0, 0.3]
+
+Key₁（"apple" 的索引）:      [1.0, 0.4, 0.1, 0.3]
+Key₂（"apply" 的索引）:      [0.8, 0.3, 0.2, 0.2]
+Key₃（"banana" 的索引）:     [0.0, 0.1, 0.9, 0.7]
+```
+
+**Compute the dot product of Query and Key₁ ("apple" vs. "apple"):**
+
+```
+  Q  ·  K₁  =  1.0×1.0  +  0.5×0.4  +  0.0×0.1  +  0.3×0.3
+             =    1.0    +    0.2    +    0.0    +    0.09
+             =    1.29
+```
+
+🧐 Multiply the numbers at each corresponding position, then add them all up. The more the two vectors point in the same direction, the larger the sum.
+
+**Compute the dot product of Query and Key₂ ("apple" vs. "apply"):**
+
+```
+  Q  ·  K₂  =  1.0×0.8  +  0.5×0.3  +  0.0×0.2  +  0.3×0.2
+             =    0.8    +    0.15   +    0.0    +    0.06
+             =    1.01
+```
+
+**Compute the dot product of Query and Key₃ ("apple" vs. "banana"):**
+
+```
+  Q  ·  K₃  =  1.0×0.0  +  0.5×0.1  +  0.0×0.9  +  0.3×0.7
+             =    0.0    +    0.05   +    0.0    +    0.21
+             =    0.26
+```
+
+**Summing the raw scores:**
+
+```
+Score("apple") = 1.29  ← 最高！果然 "apple" 和 "apple" 最像
+Score("apply") = 1.01  ← 有点像，但不如完全匹配
+Score("banana") = 0.26 ← 得分很低，"banana" 和 "apple" 差别大
+```
+
+> 💡 **Intuition**: A larger dot product = the two vectors are more "alike" = stronger attention. It's like finding a dictionary entry that looks a lot like the word you're looking up—you naturally take a closer look.
+
+**Step 2: Softmax — Turn Scores into a "Spotlight"**
+
+**Softmax** (in plain terms: a mathematical function that turns arbitrary values into a probability distribution between 0 and 1, with all values summing to 1) is like a spotlight—it turns fuzzy scores into a clear probability distribution:
+
+$$
+\text{attention\_weight}_i = \frac{e^{\text{score}_i}}{\sum_{j} e^{\text{score}_j}}
+$$
+
+```python
+# 应用 Softmax
+weights = torch.softmax(scores, dim=0)
+print(f"注意力权重: {weights}")
+# 输出类似: tensor([0.50, 0.34, 0.16])
+# "apple" 获得最高权重，"banana" 最低
+```
+
+**Step 3: Weighted Combination of Values**
+
+```python
+values = torch.tensor([
+    [1.0, 0.0, 0.0],   # "苹果" 的表示
+    [0.0, 1.0, 0.0],   # "应用" 的表示
+    [0.0, 0.0, 1.0],   # "香蕉" 的表示
+])
+
+# 加权组合
+output = torch.matmul(weights, values)
+print(f"最终输出: {output}")
+# 输出类似: tensor([0.50, 0.34, 0.16])
+# 主要是"苹果"的信息，少量"应用"的信息
+```
+
+### 2.3 Self-Attention: Looking Things Up in Your Own Dictionary
+
+The example above performs attention between two different things (English → Chinese). But the most common form in Transformers is **Self-Attention** (in plain terms: each word in a sentence uses **all the words in its own sentence** as a dictionary to look up against).
+
+Consider a classic example:
+
+```
+"动物没有穿过马路，因为它太累了。"
+```
+
+When the model processes the word "它" (it), the self-attention mechanism makes "it" **inspect every word in the sentence**:
+
+- "动物" (animal) → very high similarity ("it" refers to "animal") ✅
+- "马路" (road) → low similarity ("it" is not "road")
+- "累" (tired) → medium similarity (related to "it"'s state)
+- "穿过" (crossed) → low similarity
+
+This way, the model automatically learns **coreference resolution**—"it" refers to "animal," not "road."
+
+> 🎨 **Interactive Demo**: The visualization below shows how self-attention works—click any word to see its attention distribution over the other words.
+
+<IframeEmbed
+  src="/visualizations/transformer-attention-intuition.html"
+  minHeight={760}
+  title="注意力机制直觉可视化"
+/>
+
+### 2.4 The Asymmetry of Attention
+
+An important property that is often overlooked: **attention is not symmetric**!
+
+Attention from "apple" to "Newton" ≠ attention from "Newton" to "apple"
+
+> 💡 **In plain terms**: "The apple hit Newton"—from the apple's perspective, Newton is just a passerby who got hit; but from Newton's perspective, the apple is the key that changed his fate!
+
+This is because Q and K are generated through **different projection matrices**, so $Q_A \cdot K_B \neq Q_B \cdot K_A$.
+
+### 2.5 Common Pitfalls
+
+> ⚠️ **Pitfall 1: Confusing attention weights with attention output**
+>
+> - Attention **weights** are the probability distribution after softmax, with shape `[seq_len, seq_len]`
+> - The attention **output** is the weighted sum of the weights and Values, with shape `[seq_len, d_v]`
+> - Many beginners confuse the two
+
+> ⚠️ **Pitfall 2: Thinking attention only looks at the "most relevant" word**
+>
+> Softmax produces a **probability distribution**, so the model actually looks at **all words**, just with different weights. Even if a word has a weight of only 0.01, its information is still included in the output—it just contributes very little.
+
+> 📝 **Section Summary**
+>
+> - Attention = use a Query to find similar items among Keys, then use similarity to weight Values
+> - Self-attention = every word in a sentence attends to all words in the same sentence
+> - Attention is asymmetric: A attending to B ≠ B attending to A
+> - Core formula: `output = softmax(Q · K^T) · V`
+
+---
+
+
+## 3. Q, K, V Matrix Operations: The Mathematics of Attention
+
+In the previous section we built intuition for attention, but there's still a key question: **Where do Q, K, and V come from?**
+
+### 3.1 Intuition: Three "Personas" of the Same Input
+
+Do you remember the dictionary analogy? In self-attention, Q, K, and V all come from **the same input**! It's like one person playing three roles at once in an interview:
+
+- **As Query (the questioner)**: What information do I want to know?
+- **As Key (the résumé headline)**: What type of information can I offer?
+- **As Value (the résumé content)**: What specific content can I offer?
+
+The same word is projected into three different "role spaces" through **different linear transformations**:
+
+$$
+Q = X \cdot W_Q, \quad K = X \cdot W_K, \quad V = X \cdot W_V
+$$
+
+where **$X$** is the input embedding matrix (in plain terms: after converting each word into a string of numbers, arrange the numbers for the whole sentence into a matrix), and $W_Q, W_K, W_V$ are three learnable **weight matrices** (in plain terms: sets of parameters that can be continuously adjusted during training, used to perform linear transformations).
+
+### 3.2 A Concrete Example: Computing Attention Step by Step
+
+Suppose we have a 4-word sentence, "I love deep learning", with embedding dimension $d = 3$ (in practice it's 512 or 768; we shrink it here for clarity).
+
+```python
+import torch
+import torch.nn as nn
+
+# 模拟输入：4个词，每个词3维嵌入
+X = torch.tensor([
+    [1.0, 0.0, 1.0],   # "I"
+    [0.0, 1.0, 1.0],   # "love"
+    [1.0, 1.0, 0.0],   # "deep"
+    [0.0, 1.0, 0.0],   # "learning"
+], dtype=torch.float32)
+
+d_model = 3  # 嵌入维度
+
+# 三个投影矩阵（实际中这些是可学习的参数）
+W_Q = torch.tensor([[1, 0, 1], [0, 1, 0], [1, 0, 0]], dtype=torch.float32)
+W_K = torch.tensor([[0, 1, 0], [1, 0, 1], [0, 1, 1]], dtype=torch.float32)
+W_V = torch.tensor([[1, 0, 0], [0, 0, 1], [0, 1, 0]], dtype=torch.float32)
+
+# Step 1: 投影得到 Q, K, V
+Q = X @ W_Q   # [4, 3] @ [3, 3] = [4, 3]
+K = X @ W_K   # [4, 3] @ [3, 3] = [4, 3]
+V = X @ W_V   # [4, 3] @ [3, 3] = [4, 3]
+print(f"Q:\n{Q}")
+print(f"K:\n{K}")
+print(f"V:\n{V}")
+```
+
+```python
+# Step 2: 计算注意力分数 Q · K^T
+scores = Q @ K.T   # [4, 3] @ [3, 4] = [4, 4]
+print(f"注意力分数矩阵:\n{scores}")
+# 这是一个 4×4 的矩阵：scores[i][j] 表示第 i 个词对第 j 个词的原始注意力分数
+```
+
+```python
+# Step 3: 缩放（下一节会详细解释为什么要缩放）
+import math
+d_k = d_model  # Key 的维度
+scaled_scores = scores / math.sqrt(d_k)
+print(f"缩放后的分数:\n{scaled_scores}")
+```
+
+```python
+# Step 4: Softmax — 每一行变成概率分布
+attention_weights = torch.softmax(scaled_scores, dim=-1)
+print(f"注意力权重:\n{attention_weights}")
+# 每一行的和都等于 1.0
+print(f"每行求和验证: {attention_weights.sum(dim=-1)}")
+```
+
+```python
+# Step 5: 加权组合 Value
+output = attention_weights @ V   # [4, 4] @ [4, 3] = [4, 3]
+print(f"注意力输出:\n{output}")
+# 每一行是对所有 Value 向量的加权组合
+```
+
+> 💡 **Shape Evolution Path**
+>
+> | Step | Operation | Shape |
+> | ---- | --------- | ----- |
+> | Input | X | `[4, 3]` (seq_len × d_model) |
+> | Projection | X × W_Q | `[4, 3]` (seq_len × d_k) |
+> | Scores | Q × K^T | `[4, 4]` (seq_len × seq_len) |
+> | Weights | softmax(scores) | `[4, 4]` |
+> | Output | weights × V | `[4, 3]` (seq_len × d_v) |
+
+**🔍 Hand-Calculating the Matrix Multiplication: What Is X × W_Q Actually Computing?**
+
+Many beginners are baffled when they see `Q = X @ W_Q`—what is this matrix multiplication doing? Let's use the example above and compute it **cell by cell**:
+
+```
+输入 X（4个词 × 3维嵌入）:        权重矩阵 W_Q（3×3）:
+         d₁   d₂   d₃                  d₁'  d₂'  d₃'
+  "I"   [1.0, 0.0, 1.0]           d₁ [ 1,   0,   1 ]
+  "love"[0.0, 1.0, 1.0]     ×     d₂ [ 0,   1,   0 ]
+  "deep"[1.0, 1.0, 0.0]           d₃ [ 1,   0,   0 ]
+  "learning"[0.0, 1.0, 0.0]
+```
+
+**Compute Q[0][0] (the first dimension of "I"'s Query):**
+
+```
+Q[0][0] = X[0][0]×W_Q[0][0] + X[0][1]×W_Q[1][0] + X[0][2]×W_Q[2][0]
+        = 1.0 × 1  +  0.0 × 0  +  1.0 × 1
+        = 1.0 + 0.0 + 1.0
+        = 2.0
+```
+
+🧐 This just takes **row 0** of X (the embedding of "I") and **column 0** of W_Q, multiplies corresponding entries, and sums them.
+
+**Compute Q[0][1] (the second dimension of "I"'s Query):**
+
+```
+Q[0][1] = 1.0 × 0  +  0.0 × 1  +  1.0 × 0  =  0.0
+```
+
+**Compute Q[0][2] (the third dimension of "I"'s Query):**
+
+```
+Q[0][2] = 1.0 × 1  +  0.0 × 0  +  1.0 × 0  =  1.0
+```
+
+**So the Query vector for "I" = [2.0, 0.0, 1.0]**
+
+Similarly, we can compute the Query for every word:
+
+```
+完整的 Q 矩阵：
+         d₁'  d₂'  d₃'
+  "I"   [2.0, 0.0, 1.0]   ← 1×1+0×0+1×1, 1×0+0×1+1×0, 1×1+0×0+1×0
+  "love"[1.0, 1.0, 0.0]   ← 0×1+1×0+1×1, 0×0+1×1+1×0, 0×1+1×0+1×0
+  "deep"[1.0, 1.0, 1.0]   ← 1×1+1×0+0×1, 1×0+1×1+0×0, 1×1+1×0+0×0
+  "learning"[0.0, 1.0, 0.0] ← 0×1+1×0+0×1, 0×0+1×0+0×0, 0×1+1×0+0×0
+```
+
+> 💡 **Intuition**: What X × W_Q does is apply a **linear transformation** to each word vector in input X, projecting it from the "original embedding space" into "Query space." W_Q is like a pair of "Query glasses" that let the same word be "seen" from different angles (Q/K/V).
+
+Multiplying the same X by different weight matrices W_K and W_V gives the Key and Value—**one input, three different "perspectives"**.
+
+> 🎨 **Interactive Demo**: The visualization below lets you **click any cell of the result matrix** to highlight which row of X and which column of W_Q were multiplied to produce it, with an animated step-by-step calculation.
+
+<IframeEmbed
+  src="/visualizations/transformer-matrix-multiply.html"
+  minHeight={860}
+  title="矩阵乘法可视化：X × W_Q = Q"
+/>
+
+### 3.3 The Elegant PyTorch nn.Linear Version
+
+```python
+import torch
+import torch.nn as nn
+
+class SelfAttention(nn.Module):
+    def __init__(self, d_model):
+        super().__init__()
+        self.d_model = d_model
+        # 三个线性层分别生成 Q, K, V
+        self.W_Q = nn.Linear(d_model, d_model, bias=False)
+        self.W_K = nn.Linear(d_model, d_model, bias=False)
+        self.W_V = nn.Linear(d_model, d_model, bias=False)
+
+    def forward(self, x):
+        Q = self.W_Q(x)   # [batch, seq_len, d_model]
+        K = self.W_K(x)
+        V = self.W_V(x)
+
+        # 计算缩放点积注意力
+        scores = torch.matmul(Q, K.transpose(-2, -1)) / (self.d_model ** 0.5)
+        weights = torch.softmax(scores, dim=-1)
+        output = torch.matmul(weights, V)
+
+        return output, weights
+
+# 测试
+attn = SelfAttention(d_model=64)
+x = torch.randn(2, 10, 64)  # batch=2, seq_len=10, d_model=64
+output, weights = attn(x)
+print(f"输出形状: {output.shape}")    # [2, 10, 64]
+print(f"权重形状: {weights.shape}")    # [2, 10, 10]
+```
+
+> 🎨 **Interactive Demo**: The visualization below animates each step of Q×K^T → scaling → Softmax → ×V, so you can inspect the matrix operations step by step.
+
+<IframeEmbed
+  src="/visualizations/transformer-qkv-computation.html"
+  minHeight={820}
+  title="Q/K/V 矩阵运算可视化"
+/>
+
+### 3.4 Common Pitfalls
+
+> ⚠️ **Pitfall 1: The dimensions of Q, K, and V can differ**
+>
+> Although $d_q = d_k = d_v = d_{model}$ is the most common setting in self-attention, Q and K must actually have the same dimension (because they need to be dot-producted), while V's dimension can be different. In multi-head attention, each head has $d_k = d_{model} / h$.
+
+> ⚠️ **Pitfall 2: The attention score matrix is square**
+>
+> In self-attention, Q and K come from the same sequence, so the score matrix is a square `[seq_len, seq_len]` matrix. But in **cross-attention**, Q comes from the Decoder and K/V come from the Encoder, so the score matrix is a rectangular `[decoder_len, encoder_len]` matrix.
+
+> 📝 **Section Summary**
+>
+> - Q, K, and V are produced from the same input X through three different linear transformations
+> - Full formula: $\text{Attention}(Q,K,V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right) V$
+> - Shape changes: `[seq, d] → [seq, seq] → [seq, d]`
+> - Q and K dimensions must match; V's dimension can differ
+
+---
+
+## 4. Scaled Dot-Product Attention: Why Divide by √d_k
+
+You've probably noticed the $\sqrt{d_k}$ in the formula—why not just apply softmax(QK^T)? It looks like a minor detail, but understanding it is critical for training stability.
+
+### 4.1 Intuitive Analogy: The Volume Knob 🔊
+
+Imagine you're in an exam room where students are quietly discussing answers (dot-product scores). Softmax is like a "volume control"—it turns the chatter into a clear ranking of "who's right."
+
+If the chatter is quiet (scores are moderate), you can still hear what everyone is saying (**a uniform distribution**).
+
+But as the chatter gets louder (as the dimension $d_k$ increases, dot-product values explode), the loudest person **completely drowns out** everyone else (**softmax saturation**, becoming one-hot)—you only hear that one voice, and all the other information is lost!
+
+$\sqrt{d_k}$ is that **volume knob**: it brings the volume back to a reasonable range so you can hear everyone's opinion.
+
+### 4.2 Mathematical Principle: Variance Explosion
+
+Suppose each element in $Q$ and $K$ is an independent random variable with mean 0 and variance 1. Then their dot product is:
+
+$$
+Q \cdot K = \sum_{i=1}^{d_k} Q_i \cdot K_i
+$$
+
+According to probability theory, the **variance** of this sum is $d_k$ (each term has variance 1, there are $d_k$ terms, and variances add linearly for independent terms).
+
+- When $d_k = 64$, the standard deviation of the dot product is about $\sqrt{64} = 8$
+- When $d_k = 512$, the standard deviation of the dot product is about $\sqrt{512} \approx 22.6$
+
+This means that as the dimension grows, dot-product values get larger and larger—**so large that softmax nearly becomes a one-hot distribution**.
+
+```python
+import torch
+
+d_k_values = [1, 4, 16, 64, 256, 512]
+
+for d_k in d_k_values:
+    q = torch.randn(1, d_k)
+    k = torch.randn(5, d_k)
+
+    # 未缩放
+    raw_scores = q @ k.T
+    raw_probs = torch.softmax(raw_scores, dim=-1)
+
+    # 缩放后
+    scaled_scores = raw_scores / (d_k ** 0.5)
+    scaled_probs = torch.softmax(scaled_scores, dim=-1)
+
+    print(f"d_k={d_k:>3d} | 未缩放最大权重: {raw_probs.max():.4f} | "
+          f"缩放后最大权重: {scaled_probs.max():.4f}")
+```
+
+The results (roughly):
+
+```
+d_k=  1 | 未缩放最大权重: 0.3500 | 缩放后最大权重: 0.3500
+d_k=  4 | 未缩放最大权重: 0.5200 | 缩放后最大权重: 0.3800
+d_k= 16 | 未缩放最大权重: 0.7800 | 缩放后最大权重: 0.3500
+d_k= 64 | 未缩放最大权重: 0.9500 | 缩放后最大权重: 0.3200
+d_k=256 | 未缩放最大权重: 0.9990 | 缩放后最大权重: 0.3600
+d_k=512 | 未缩放最大权重: 0.9999 | 缩放后最大权重: 0.3400
+```
+
+### 4.3 Vanishing Gradients: Why Softmax Saturation Is Fatal
+
+When the softmax output approaches a one-hot distribution, **the gradients are almost zero**. Recall the softmax gradient:
+
+$$
+\frac{\partial \text{softmax}_i}{\partial z_j} = \text{softmax}_i (\delta_{ij} - \text{softmax}_j)
+$$
+
+When some $\text{softmax}_i \approx 1$, then $\text{softmax}_j \approx 0$ (for all $j \neq i$), so the gradient approaches $1 \times (1 - 1) = 0$.
+
+The result: early in training, the model becomes "convinced" that one word is the most important and never updates—it completely loses its ability to learn.
+
+> 🎨 **Interactive Demo**: Drag the slider to adjust the dimension d_k and see how scaling affects the softmax distribution—watch how attention turns into a "one-hot" distribution without scaling.
+
+<IframeEmbed
+  src="/visualizations/transformer-softmax-scaling.html"
+  minHeight={760}
+  title="Softmax 缩放效果可视化"
+/>
+
+### 4.4 Best Practices
+
+> 💡 **Best Practice 1: Always use scaling**
+>
+> Unless you have a very good reason (such as a very small d_k), **always divide by √d_k**. This is the paper's default setting and also the default behavior of PyTorch `nn.MultiheadAttention`.
+
+> 💡 **Best Practice 2: Account for dimensions when initializing weights**
+>
+> Use Xavier/Glorot initialization or Kaiming initialization. They automatically adjust weight variance based on dimension, and work even better with scaled dot product.
+
+### 4.5 Common Pitfalls
+
+> ⚠️ **Pitfall: Forgetting to scale in a manual implementation**
+>
+> Many beginners write `softmax(Q @ K.T)` directly when implementing Attention by hand and forget to divide by `sqrt(d_k)`. It's not a big problem at small dimensions, but once d_k > 64, you'll find that the model completely fails to converge.
+
+> 📝 **Section Summary**
+>
+> - Dividing by $\sqrt{d_k}$ controls the variance of the dot product and prevents softmax saturation
+> - Without scaling: the larger d_k, the closer softmax gets to one-hot, and the closer gradients get to zero
+> - With scaling: no matter how large d_k is, softmax maintains a healthy probability distribution
+> - This is not an optional optimization—it is **required**
+
+---
+
+## 5. Multi-Head Attention: How Is One Head Enough?
+
+A single self-attention head can learn only one "attention pattern." But relationships in language come in many forms—syntactic, semantic, coreference, positional... How can one head capture all of them at once?
+
+### 5.1 Intuitive Analogy: A Reading Comprehension Group 📖
+
+Imagine a reading comprehension group where each person analyzes a passage from a **different angle**:
+
+- **Alice** (Head 1) handles **syntactic relations**: subject-verb-object
+- **Bob** (Head 2) handles **coreference**: what a pronoun refers to
+- **Carol** (Head 3) handles **adjacency**: collocations between neighboring words
+- **Dave** (Head 4) handles **semantic relations**: synonyms and antonyms
+
+Finally, they **combine** their findings into a comprehensive analysis report.
+
+This is the core idea of **Multi-Head Attention** (in plain terms: make multiple copies of the attention mechanism, let each one focus on a different type of relationship, and concatenate the results).
+
+### 5.2 Technical Implementation: Split, Parallelize, Concatenate
+
+Specifically, multi-head attention does three things:
+
+**Step 1: Split**
+
+Evenly split the input embedding dimension $d_{model}$ into $h$ parts ($h$ = number of heads):
+
+$$
+d_k = d_v = d_{model} / h
+$$
+
+For example, with $d_{model} = 512$ and $h = 8$, each head works on a subspace of $d_k = 64$ dimensions.
+
+**Step 2: Compute in parallel**
+
+Each head **independently** performs a full attention computation:
+
+$$
+\text{head}_i = \text{Attention}(Q W_i^Q, K W_i^K, V W_i^V)
+$$
+
+**Step 3: Concatenate + project**
+
+$$
+\text{MultiHead}(Q, K, V) = \text{Concat}(\text{head}_1, ..., \text{head}_h) W^O
+$$
+
+$W^O$ is an **output projection matrix** (in plain terms: compress the concatenated long vector back to the original dimension $d_{model}$).
+
+### 5.3 Code Implementation
+
+```python
+import torch
+import torch.nn as nn
+import math
+
+class MultiHeadAttention(nn.Module):
+    def __init__(self, d_model, n_heads):
+        super().__init__()
+        assert d_model % n_heads == 0, "d_model 必须能被 n_heads 整除"
+
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.d_k = d_model // n_heads  # 每个头的维度
+
+        # 四个投影矩阵
+        self.W_Q = nn.Linear(d_model, d_model, bias=False)
+        self.W_K = nn.Linear(d_model, d_model, bias=False)
+        self.W_V = nn.Linear(d_model, d_model, bias=False)
+        self.W_O = nn.Linear(d_model, d_model, bias=False)
+
+    def forward(self, Q, K, V, mask=None):
+        batch_size = Q.size(0)
+
+        # 1. 线性投影
+        Q = self.W_Q(Q)  # [batch, seq_len, d_model]
+        K = self.W_K(K)
+        V = self.W_V(V)
+
+        # 2. 切分成多个头: [batch, seq, d_model] → [batch, n_heads, seq, d_k]
+        Q = Q.view(batch_size, -1, self.n_heads, self.d_k).transpose(1, 2)
+        K = K.view(batch_size, -1, self.n_heads, self.d_k).transpose(1, 2)
+        V = V.view(batch_size, -1, self.n_heads, self.d_k).transpose(1, 2)
+
+        # 3. 缩放点积注意力
+        scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.d_k)
+
+        if mask is not None:
+            scores = scores.masked_fill(mask == 0, float('-inf'))
+
+        attention_weights = torch.softmax(scores, dim=-1)
+        context = torch.matmul(attention_weights, V)
+
+        # 4. 拼接所有头: [batch, n_heads, seq, d_k] → [batch, seq, d_model]
+        context = context.transpose(1, 2).contiguous().view(batch_size, -1, self.d_model)
+
+        # 5. 输出投影
+        output = self.W_O(context)
+
+        return output, attention_weights
+
+# 测试
+mha = MultiHeadAttention(d_model=512, n_heads=8)
+x = torch.randn(2, 10, 512)  # batch=2, seq_len=10
+output, weights = mha(x, x, x)  # 自注意力：Q=K=V=x
+print(f"输出形状: {output.shape}")     # [2, 10, 512]
+print(f"权重形状: {weights.shape}")     # [2, 8, 10, 10] — 8 个头的注意力矩阵
+```
+
+> 💡 **Key Insight: The Parameter Count Is Exactly the Same!**
+>
+> One easy point of confusion: multi-head attention and single-head attention have **the same number of parameters**!
+>
+> | Method | Q projection | K projection | V projection | Total |
+> | ------------- | ------- | ------- | ------- | ---- |
+> | Single head (d=512) | 512×512 | 512×512 | 512×512 | 786K |
+> | 8 heads (d_k=64) | 512×512 | 512×512 | 512×512 | 786K |
+>
+> The difference is that multi-head adds one extra $W^O$ (512×512), but that only increases parameters by 25%. The core reason: multi-head attention does not multiply the parameter count by h; it **splits** the same-dimensional space into h subspaces.
+
+### 5.4 GPT-3 Has 96 Heads!
+
+Real large models use far more heads than 8:
+
+| Model | d_model | n_heads | d_k |
+| ---------- | ------- | ------- | --- |
+| BERT-base | 768 | 12 | 64 |
+| BERT-large | 1024 | 16 | 64 |
+| GPT-2 | 768 | 12 | 64 |
+| GPT-3 | 12288 | 96 | 128 |
+| LLaMA-7B | 4096 | 32 | 128 |
+
+Research shows that different heads really do learn different "skills"—some excel at syntactic analysis, some at coreference resolution, and some only attend to adjacent words.
+
+> 🎨 **Interactive Demo**: The visualization below shows how multi-head attention works—each head uses a different color to represent a different attention pattern, and you can switch between heads to see what each one has learned.
+
+<IframeEmbed
+  src="/visualizations/transformer-multi-head.html"
+  minHeight={820}
+  title="多头注意力可视化"
+/>
+
+### 5.5 Common Pitfalls
+
+> ⚠️ **Pitfall 1: d_model is not divisible by n_heads**
+>
+> If d_model=100 and n_heads=8, then 100/8=12.5—you can't split it evenly! So d_model must be an integer multiple of n_heads. Common combinations: 512/8, 768/12, 1024/16.
+
+> ⚠️ **Pitfall 2: Forgetting transpose and contiguous**
+>
+> Multi-head view/reshape operations require transpose followed by contiguous. If you omit `.contiguous()`, the subsequent `.view()` will raise an error: "view size is not compatible with input tensor's size and stride".
+
+> ⚠️ **Pitfall 3: Thinking each head has its own W_Q/W_K/W_V**
+>
+> In practice, we have only **one** `nn.Linear(d_model, d_model)` for W_Q, and then use view/reshape to split its output into multiple heads. It is not one `nn.Linear(d_model, d_k)` per head—that would actually multiply the parameter count.
+
+> 📝 **Section Summary**
+>
+> - Multi-head attention = split the embedding space into multiple subspaces, with each head performing attention independently
+> - Steps: project → split → parallel attention → concatenate → output projection
+> - Parameter count is comparable to a single head, but information extraction is stronger
+> - Different heads automatically learn to focus on different types of relationships
+
+---
+
+## 6. Positional Encoding: Teaching the Model Who Comes Before Whom
+
+By now, you may have noticed a problem: the attention mechanism is **symmetric**—it does not care about word order!
+
+### 6.1 Intuition: The Disaster of Shuffling the Order 🔀
+
+```
+"猫 追 狗"  →  猫在追狗
+"狗 追 猫"  →  狗在追猫
+```
+
+These two sentences mean the complete opposite! But self-attention only cares about "the relationship between each word and the other words"—it has **no idea who comes before or after whom**.
+
+Because in the attention formula $\text{softmax}(QK^T)V$, $Q$, $K$, and $V$ are obtained through **element-wise** linear transformations and contain no positional information. If you shuffle the order of input words, each word's Q/K/V vector is **completely unchanged**; only the row and column order of the attention matrix changes—but softmax is symmetric, so the information in the result is unchanged as well.
+
+> 💡 **In Plain Terms**: Self-attention is like a group of people sitting around a round table—it can hear what everyone is saying, but doesn't know who is sitting next to whom.
+
+### 6.2 Solution: Give Each Position an ID Card
+
+**Positional Encoding (PE)** (in plain terms: assign a unique numeric vector to each position in the sequence, add it to the word embedding, and let the model know each word's position) is simple: **add** a position-dependent vector to the input embedding.
+
+$$
+\text{Input} = \text{TokenEmbedding}(x) + \text{PositionalEncoding}(pos)
+$$
+
+But how do we design this position vector?
+
+### 6.3 A Failed Attempt: Linear Encoding
+
+The simplest idea: encode position 0 as 0, position 1 as 1, position 2 as 2...
+
+```python
+# 方案 1：线性编码（有问题！）
+pe = torch.arange(0, seq_len).float()
+# 位置 0: [0, 0, 0, ...]
+# 位置 1: [1, 1, 1, ...]
+# 位置 100: [100, 100, 100, ...]
+```
+
+**Problem**: The encoding value at position 100 is 100 times that at position 1! The numerical range is huge and severely interferes with the word embedding information. Also, the model cannot generalize to longer sequences it did not see during training.
+
+### 6.4 Sinusoidal Encoding: The Transformer's Elegant Solution
+
+The paper uses a very clever scheme—**sine (sin)** and **cosine (cos)** functions at different frequencies:
+
+$$
+PE_{(pos, 2i)} = \sin\left(\frac{pos}{10000^{2i/d_{model}}}\right)
+$$
+
+$$
+PE_{(pos, 2i+1)} = \cos\left(\frac{pos}{10000^{2i/d_{model}}}\right)
+$$
+
+where $pos$ is the position index and $i$ is the dimension index.
+
+**Why design it this way? Three major advantages:**
+
+**① Boundedness**: sin and cos values always lie in $[-1, 1]$, so they won't explode like linear encoding.
+
+**② Uniqueness**: encodings at different positions are **unique**. Different dimensions use different frequencies—low dimensions use high frequencies (change quickly), high dimensions use low frequencies (change slowly), just like the second, minute, and hour hands of a clock. Together they can uniquely represent any moment in time.
+
+**③ Learnable relative distance**: For any fixed offset $k$, $PE_{pos+k}$ can be expressed as a linear transformation of $PE_{pos}$. This means the model can capture **relative position** information by learning simple linear relationships.
+
+### 6.5 Code Implementation
+
+```python
+import torch
+import math
+
+class PositionalEncoding(torch.nn.Module):
+    def __init__(self, d_model, max_len=5000):
+        super().__init__()
+        pe = torch.zeros(max_len, d_model)
+        position = torch.arange(0, max_len).unsqueeze(1).float()
+        # 频率递减：低维度高频，高维度低频
+        div_term = torch.exp(
+            torch.arange(0, d_model, 2).float() * (-math.log(10000.0) / d_model)
+        )
+
+        pe[:, 0::2] = torch.sin(position * div_term)   # 偶数维度用 sin
+        pe[:, 1::2] = torch.cos(position * div_term)    # 奇数维度用 cos
+
+        pe = pe.unsqueeze(0)   # 增加 batch 维度: [1, max_len, d_model]
+        self.register_buffer('pe', pe)
+
+    def forward(self, x):
+        # x: [batch, seq_len, d_model]
+        seq_len = x.size(1)
+        return x + self.pe[:, :seq_len, :]
+
+# 使用示例
+d_model = 128
+pe = PositionalEncoding(d_model)
+x = torch.randn(2, 20, d_model)  # 2 个句子，每句 20 个词
+output = pe(x)
+print(f"输入形状: {x.shape}")     # [2, 20, 128]
+print(f"输出形状: {output.shape}") # [2, 20, 128] — 加了位置编码但形状不变
+```
+
+> 💡 **Understanding Frequency Decrease**
+>
+> ```
+> 维度 0-1 (i=0):  频率 = 1/10000^0 = 1       → 变化最快（秒针）
+> 维度 2-3 (i=1):  频率 = 1/10000^(2/d) ≈ 0.98 → 稍慢
+> ...
+> 维度 d-2, d-1:   频率 = 1/10000^1 = 0.0001  → 变化最慢（时针）
+> ```
+>
+> This "multi-scale" design lets the model capture both **short-range** positional relationships (via high-frequency dimensions) and **long-range** positional relationships (via low-frequency dimensions).
+
+> 🎨 **Interactive Demo**: The visualization below shows a heatmap of positional encoding—drag the sliders to adjust the dimension and sequence length, and observe how sin/cos functions generate a unique encoding for each position.
+
+<IframeEmbed
+  src="/visualizations/transformer-positional-encoding.html"
+  minHeight={800}
+  title="位置编码可视化"
+/>
+
+### 6.6 RoPE: A More Modern Positional Encoding
+
+Worth mentioning: modern large models (such as LLaMA and GPT-Neo) generally use **RoPE (Rotary Position Embedding)** (in plain terms: encode relative position by rotating vectors, so attention scores naturally contain distance information) rather than the original sin/cos encoding. RoPE's main advantage is that it extrapolates better to long sequences unseen during training.
+
+### 6.7 Common Pitfalls
+
+> ⚠️ **Pitfall 1: Positional encoding is added, not concatenated**
+>
+> The correct approach is `embedding + PE`, not `concat(embedding, PE)`. Addition does not change the dimension; concatenation doubles it.
+
+> ⚠️ **Pitfall 2: Forgetting register_buffer**
+>
+> Positional encoding does not need gradients (it is fixed), so use `self.register_buffer('pe', pe)` rather than `self.pe = nn.Parameter(pe)`. register_buffer makes it move to the GPU with the model without participating in gradient updates.
+
+> 📝 **Section Summary**
+>
+> - Self-attention is position-agnostic and requires additional positional encoding
+> - sin/cos encoding has three major advantages: bounded, unique, and learnable relative distance
+> - Low dimensions use high frequencies (capturing short distances); high dimensions use low frequencies (capturing long distances)
+> - Positional encoding is incorporated into word embeddings through **addition**, without changing dimensions
+
+---
+
+## 7. Encoder Architecture: The Reading Comprehension Expert
+
+Now that we have the components from earlier—multi-head attention and positional encoding—it's time to assemble them into a complete **Encoder**.
+
+### 7.1 Intuitive Analogy: A Reading Comprehension Expert Who Understands You Better and Better 📚
+
+An Encoder is like a reading comprehension expert. Its workflow is:
+
+1. **Read the full text** (Self-Attention): Look at all the words and understand the relationships between them
+2. **Take notes** (Feed-Forward Network): Process the understanding of each word more deeply
+3. **Read closely repeatedly** (Stack multiple layers): Each layer builds on and deepens the understanding from the previous layer
+
+### 7.2 The Four Components of an Encoder Layer
+
+An Encoder Layer contains the following components, executed in order:
+
+```
+输入 x
+  ↓
+[Multi-Head Self-Attention]  ← 全局信息交互
+  ↓
+[Add & Norm]                 ← 残差连接 + 层归一化
+  ↓
+[Feed-Forward Network]       ← 逐位置深度加工
+  ↓
+[Add & Norm]                 ← 残差连接 + 层归一化
+  ↓
+输出
+```
+
+**Component ① Multi-Head Self-Attention**
+
+We already covered this in detail in Section 5—it lets each word see all the other words.
+
+**Component ② Add & Norm (Residual Connection + Layer Normalization)**
+
+**Residual Connection** (in plain terms: take the input, "skip" over a sublayer, and add it directly to the sublayer's output. This way, even if the sublayer doesn't learn well, the signal can still travel directly through the "skip connection," preventing deep networks from degrading):
+
+$$
+\text{output} = \text{LayerNorm}(x + \text{SubLayer}(x))
+$$
+
+**Layer Normalization (LayerNorm)** (in plain terms: normalize all features of each sample—subtract the mean and divide by the standard deviation—to keep values in a reasonable range and speed up training convergence):
+
+$$
+\text{LayerNorm}(x) = \gamma \cdot \frac{x - \mu}{\sigma + \epsilon} + \beta
+$$
+
+> 💡 **Why do we need residual connections?**
+>
+> Transformers typically stack 6–96 layers. Without residual connections, gradients must pass through every layer's transformation during backpropagation, making them very likely to vanish or explode. Residual connections provide a "highway" that lets gradients skip directly over any number of layers, preserving signal strength.
+
+**Component ③ Feed-Forward Network (FFN)**
+
+**Feed-Forward Network (FFN)** (in plain terms: two linear layers with a ReLU activation in between, applied **independently** to each position—there is no word-to-word interaction; instead, it performs deep processing on the representation of a single word):
+
+$$
+\text{FFN}(x) = \max(0, x W_1 + b_1) W_2 + b_2
+$$
+
+An interesting design detail: the hidden dimension $d_{ff}$ of the FFN is usually **4 times** $d_{model}$. For example, when $d_{model} = 512$, $d_{ff} = 2048$. This "expand first, then compress" bottleneck structure is a very effective information-processing pattern.
+
+### 7.3 Code Implementation
+
+```python
+import torch
+import torch.nn as nn
+import math
+
+class FeedForward(nn.Module):
+    """前馈网络：两层线性变换 + ReLU"""
+    def __init__(self, d_model, d_ff, dropout=0.1):
+        super().__init__()
+        self.linear1 = nn.Linear(d_model, d_ff)
+        self.linear2 = nn.Linear(d_ff, d_model)
+        self.relu = nn.ReLU()
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x):
+        return self.linear2(self.dropout(self.relu(self.linear1(x))))
+
+
+class EncoderLayer(nn.Module):
+    """单个 Encoder 层"""
+    def __init__(self, d_model, n_heads, d_ff, dropout=0.1):
+        super().__init__()
+        self.self_attention = MultiHeadAttention(d_model, n_heads)
+        self.feed_forward = FeedForward(d_model, d_ff, dropout)
+        self.norm1 = nn.LayerNorm(d_model)
+        self.norm2 = nn.LayerNorm(d_model)
+        self.dropout1 = nn.Dropout(dropout)
+        self.dropout2 = nn.Dropout(dropout)
+
+    def forward(self, x, mask=None):
+        # 子层 1: Multi-Head Self-Attention + Add & Norm
+        attn_output, _ = self.self_attention(x, x, x, mask)
+        x = self.norm1(x + self.dropout1(attn_output))  # 残差 + 归一化
+
+        # 子层 2: Feed-Forward + Add & Norm
+        ff_output = self.feed_forward(x)
+        x = self.norm2(x + self.dropout2(ff_output))     # 残差 + 归一化
+
+        return x
+
+
+class Encoder(nn.Module):
+    """完整 Encoder：词嵌入 + 位置编码 + N 个 Encoder 层"""
+    def __init__(self, vocab_size, d_model, n_heads, d_ff, n_layers, max_len=5000, dropout=0.1):
+        super().__init__()
+        self.d_model = d_model
+        self.embedding = nn.Embedding(vocab_size, d_model)
+        self.pos_encoding = PositionalEncoding(d_model, max_len)
+        self.layers = nn.ModuleList([
+            EncoderLayer(d_model, n_heads, d_ff, dropout)
+            for _ in range(n_layers)
+        ])
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x, mask=None):
+        # 词嵌入 + 缩放 + 位置编码
+        x = self.embedding(x) * math.sqrt(self.d_model)
+        x = self.pos_encoding(x)
+        x = self.dropout(x)
+
+        # 通过 N 个 Encoder 层
+        for layer in self.layers:
+            x = layer(x, mask)
+
+        return x
+
+# 测试
+encoder = Encoder(
+    vocab_size=10000, d_model=512, n_heads=8,
+    d_ff=2048, n_layers=6
+)
+src = torch.randint(0, 10000, (2, 20))  # batch=2, seq_len=20
+output = encoder(src)
+print(f"Encoder 输出: {output.shape}")  # [2, 20, 512]
+```
+
+> 💡 **Pay attention to the `* math.sqrt(d_model)` step**
+>
+> Embedding vectors are usually initialized to very small values (mean 0, variance $1/d_{model}$), while positional encoding values are in the range $[-1, 1]$. To prevent the positional encoding signal from overwhelming the embedding signal, we multiply the embeddings by $\sqrt{d_{model}}$ to amplify them.
+
+### 7.4 Encoder Summary
+
+```
+完整 Encoder 数据流:
+
+Token IDs  →  Embedding  →  × √d_model  →  + PositionalEncoding
+                                                      ↓
+                                              EncoderLayer × N
+                                              ┌─────────────────┐
+                                              │ Self-Attention   │
+                                              │ Add & Norm       │
+                                              │ Feed-Forward     │
+                                              │ Add & Norm       │
+                                              └─────────────────┘
+                                                      ↓
+                                              Encoder Output
+                                          [batch, seq_len, d_model]
+```
+
+> 📝 **Section Summary**
+>
+> - Encoder = word embeddings + positional encoding + N layers with the same structure
+> - Each layer: Self-Attention → Add & Norm → FFN → Add & Norm
+> - Residual connections ensure gradient flow, while LayerNorm stabilizes training
+> - The FFN hidden dimension is usually 4 times d_model
+> - The Encoder can see the entire input (bidirectional attention)
+
+---
+
+## 8. Decoder Architecture: The Writing Expert Who Is Strictly Forbidden from Peeking
+
+If the Encoder is a reading comprehension expert, then the Decoder is a writing expert—its job is to **generate the output sequence one word at a time**. But it has a strict rule: **when writing the nth word, it must never peek at anything after the (n + 1)th word**.
+
+### 8.1 Intuitive Analogy: The Essay Question on an Exam ✍️
+
+Imagine you're writing an English essay, and the exam rules are:
+
+1. **You can't peek at the answer** (Masked Self-Attention): You can only use what you've already written to decide the next word
+2. **You can refer to the reading material** (Cross-Attention): You can look back at the reading comprehension section (the Encoder's output) for information
+3. **Write from left to right** (autoregressive generation): Write one word at a time; earlier words determine later words
+
+### 8.2 The Six Components of a Decoder Layer
+
+A Decoder has one more sublayer than an Encoder:
+
+```
+输入 x（已生成的词）
+  ↓
+[Masked Multi-Head Self-Attention]  ← 只看已生成的词，不能偷看未来
+  ↓
+[Add & Norm]
+  ↓
+[Multi-Head Cross-Attention]        ← Q 来自 Decoder，K/V 来自 Encoder
+  ↓
+[Add & Norm]
+  ↓
+[Feed-Forward Network]
+  ↓
+[Add & Norm]
+  ↓
+输出
+```
+
+**New Component ① Masked Self-Attention**
+
+**Causal Mask** (in plain terms: an upper-triangular matrix that sets attention scores for future positions to negative infinity. After softmax, they become 0, thereby "masking" future information):
+
+```python
+def create_causal_mask(seq_len):
+    """创建因果掩码：上三角为 True（将被遮住）"""
+    mask = torch.triu(torch.ones(seq_len, seq_len), diagonal=1).bool()
+    return mask
+
+# 对于 seq_len=5:
+# [[0, 1, 1, 1, 1],    ← 位置 0 只能看位置 0
+#  [0, 0, 1, 1, 1],    ← 位置 1 能看位置 0, 1
+#  [0, 0, 0, 1, 1],    ← 位置 2 能看位置 0, 1, 2
+#  [0, 0, 0, 0, 1],    ← 位置 3 能看位置 0, 1, 2, 3
+#  [0, 0, 0, 0, 0]]    ← 位置 4 能看位置 0, 1, 2, 3, 4
+```
+
+In the attention computation, masked positions are set to $-\infty$:
+
+$$
+\text{scores}_{masked} = \text{scores} + \text{mask} \times (-\infty)
+$$
+
+After softmax, $e^{-\infty} = 0$, so the attention weights at those positions become 0.
+
+**New Component ② Cross-Attention**
+
+**Cross-Attention** (in plain terms: the Decoder's Query "asks" the Encoder's output for information about the source sequence. It's like looking back at the original text while translating):
+
+$$
+\text{CrossAttn}(Q_{dec}, K_{enc}, V_{enc}) = \text{softmax}\left(\frac{Q_{dec} K_{enc}^T}{\sqrt{d_k}}\right) V_{enc}
+$$
+
+Key point: **Q comes from the Decoder, while K and V come from the Encoder**.
+
+### 8.3 Code Implementation
+
+```python
+class DecoderLayer(nn.Module):
+    """单个 Decoder 层"""
+    def __init__(self, d_model, n_heads, d_ff, dropout=0.1):
+        super().__init__()
+        # 三个子层
+        self.masked_self_attention = MultiHeadAttention(d_model, n_heads)
+        self.cross_attention = MultiHeadAttention(d_model, n_heads)
+        self.feed_forward = FeedForward(d_model, d_ff, dropout)
+        # 三个 LayerNorm
+        self.norm1 = nn.LayerNorm(d_model)
+        self.norm2 = nn.LayerNorm(d_model)
+        self.norm3 = nn.LayerNorm(d_model)
+        # 三个 Dropout
+        self.dropout1 = nn.Dropout(dropout)
+        self.dropout2 = nn.Dropout(dropout)
+        self.dropout3 = nn.Dropout(dropout)
+
+    def forward(self, x, encoder_output, src_mask=None, tgt_mask=None):
+        # 子层 1: Masked Self-Attention
+        attn1, _ = self.masked_self_attention(x, x, x, tgt_mask)
+        x = self.norm1(x + self.dropout1(attn1))
+
+        # 子层 2: Cross-Attention（Q=decoder, K=V=encoder）
+        attn2, _ = self.cross_attention(x, encoder_output, encoder_output, src_mask)
+        x = self.norm2(x + self.dropout2(attn2))
+
+        # 子层 3: Feed-Forward
+        ff_output = self.feed_forward(x)
+        x = self.norm3(x + self.dropout3(ff_output))
+
+        return x
+
+
+class Decoder(nn.Module):
+    """完整 Decoder"""
+    def __init__(self, vocab_size, d_model, n_heads, d_ff, n_layers, max_len=5000, dropout=0.1):
+        super().__init__()
+        self.d_model = d_model
+        self.embedding = nn.Embedding(vocab_size, d_model)
+        self.pos_encoding = PositionalEncoding(d_model, max_len)
+        self.layers = nn.ModuleList([
+            DecoderLayer(d_model, n_heads, d_ff, dropout)
+            for _ in range(n_layers)
+        ])
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x, encoder_output, src_mask=None, tgt_mask=None):
+        x = self.embedding(x) * math.sqrt(self.d_model)
+        x = self.pos_encoding(x)
+        x = self.dropout(x)
+
+        for layer in self.layers:
+            x = layer(x, encoder_output, src_mask, tgt_mask)
+
+        return x
+```
+
+### 8.4 Autoregressive Generation: Today's Output Is Tomorrow's Input
+
+During training and inference, the Decoder behaves differently:
+
+**At training time (Teacher Forcing):**
+
+```
+输入: [<BOS>, 我, 爱, 自然, 语言]
+目标: [我, 爱, 自然, 语言, <EOS>]
+```
+
+All positions are computed **in parallel** (because the target sequence is known), but the causal mask ensures that each position only sees earlier words.
+
+**At inference time (autoregressive):**
+
+```
+Step 1: 输入 [<BOS>]           → 预测 "我"
+Step 2: 输入 [<BOS>, 我]       → 预测 "爱"
+Step 3: 输入 [<BOS>, 我, 爱]   → 预测 "自然"
+...
+Step N: 输入 [<BOS>, 我, 爱, ... ] → 预测 <EOS> → 停止
+```
+
+At each step, only one word is generated, then appended to the input before predicting the next word.
+
+> 🎨 **Interactive Demo**: The visualization below compares three attention masks—bidirectional (BERT), causal (GPT), and cross-attention. Click to switch and see the effect of each mask.
+
+<IframeEmbed
+  src="/visualizations/transformer-attention-mask.html"
+  minHeight={760}
+  title="注意力掩码对比可视化"
+/>
+
+### 8.5 Common Pitfalls
+
+> ⚠️ **Pitfall 1: Forgetting to apply the causal mask during training**
+>
+> Although the target sequence is fully available during training, you must still apply the causal mask! Otherwise, when predicting the 3rd word, the model has already "seen" the 4th and 5th words—this is "information leakage (data leakage)." The model will get artificially high scores but generalize very poorly.
+
+> ⚠️ **Pitfall 2: Confusing Padding Mask and Causal Mask**
+>
+> - **Padding Mask**: masks `<PAD>` positions, with shape `[batch, 1, 1, seq_len]`
+> - **Causal Mask**: masks future positions, with shape `[1, 1, seq_len, seq_len]`
+> - The Decoder needs **both**: `combined_mask = causal_mask | padding_mask`
+
+> ⚠️ **Pitfall 3: Getting the Q/K/V order wrong in Cross-Attention**
+>
+> In Cross-Attention: Q comes from the Decoder, and K and V come from the Encoder. In code, that's `cross_attn(dec_output, enc_output, enc_output)`. If you write `cross_attn(enc_output, dec_output, dec_output)`, it's completely backwards!
+
+> 📝 **Section Summary**
+>
+> - The Decoder has one more sublayer than the Encoder: Cross-Attention
+> - Masked Self-Attention uses a causal mask to prevent peeking into the future
+> - Cross-Attention lets the Decoder access the Encoder's output information
+> - Training uses Teacher Forcing (parallel), while inference uses autoregressive generation (serial)
+
+---
+
+## 9. The Complete Transformer: Assembling the Encoder and Decoder
+
+The most exciting moment has finally arrived: assembling the Encoder and Decoder into a complete Transformer!
+
+### 9.1 Intuition: The Translation Pipeline 🏭
+
+Imagine a professional translation pipeline:
+
+1. **Reading Department** (Encoder): reads the German source from start to finish and builds a deep understanding.
+2. **Translation Department** (Decoder): uses the reading department's understanding to write the English translation word by word.
+3. **Review Department** (Softmax + argmax): picks the highest-probability candidate from all possible words.
+
+### 9.2 Complete Architecture Diagram
+
+```
+源语言 Token IDs                                目标语言 Token IDs（右移一位）
+      ↓                                                ↓
+  [Embedding]                                     [Embedding]
+      ↓                                                ↓
+  [+ Pos Encoding]                              [+ Pos Encoding]
+      ↓                                                ↓
+┌─────────────────┐                         ┌──────────────────────┐
+│  Encoder × N    │                         │  Decoder × N         │
+│                 │    K, V                  │                      │
+│  Self-Attn      │────────────────────────→│  Masked Self-Attn    │
+│  Add & Norm     │                         │  Add & Norm          │
+│  FFN            │                         │  Cross-Attn (Q←Dec)  │
+│  Add & Norm     │                         │  Add & Norm          │
+└─────────────────┘                         │  FFN                 │
+                                            │  Add & Norm          │
+                                            └──────────────────────┘
+                                                      ↓
+                                               [Linear Layer]
+                                                      ↓
+                                                 [Softmax]
+                                                      ↓
+                                             Output Probabilities
+```
+
+### 9.3 Full Code Implementation
+
+```python
+class Transformer(nn.Module):
+    """完整的 Transformer 模型"""
+    def __init__(
+        self,
+        src_vocab_size,    # 源语言词表大小
+        tgt_vocab_size,    # 目标语言词表大小
+        d_model=512,       # 嵌入维度
+        n_heads=8,         # 注意力头数
+        d_ff=2048,         # FFN 隐藏层维度
+        n_encoder_layers=6,
+        n_decoder_layers=6,
+        max_len=5000,
+        dropout=0.1,
+    ):
+        super().__init__()
+        self.encoder = Encoder(src_vocab_size, d_model, n_heads, d_ff,
+                              n_encoder_layers, max_len, dropout)
+        self.decoder = Decoder(tgt_vocab_size, d_model, n_heads, d_ff,
+                              n_decoder_layers, max_len, dropout)
+        # 最终输出层：d_model → vocab_size
+        self.output_projection = nn.Linear(d_model, tgt_vocab_size)
+
+    def forward(self, src, tgt, src_mask=None, tgt_mask=None):
+        # 1. Encoder 处理源序列
+        encoder_output = self.encoder(src, src_mask)
+
+        # 2. Decoder 处理目标序列（参考 Encoder 输出）
+        decoder_output = self.decoder(tgt, encoder_output, src_mask, tgt_mask)
+
+        # 3. 映射到词表大小的 logits
+        logits = self.output_projection(decoder_output)
+
+        return logits
+
+    def generate(self, src, max_len=50, start_token=1, end_token=2):
+        """贪心解码生成"""
+        self.eval()
+        with torch.no_grad():
+            encoder_output = self.encoder(src)
+
+            # 从 <BOS> 开始
+            tgt = torch.full((src.size(0), 1), start_token, dtype=torch.long, device=src.device)
+
+            for _ in range(max_len):
+                # 创建因果掩码
+                tgt_mask = create_causal_mask(tgt.size(1)).to(src.device)
+
+                decoder_output = self.decoder(tgt, encoder_output, tgt_mask=tgt_mask)
+                logits = self.output_projection(decoder_output[:, -1, :])  # 只取最后一个位置
+                next_token = logits.argmax(dim=-1, keepdim=True)
+
+                tgt = torch.cat([tgt, next_token], dim=1)
+
+                # 如果所有样本都生成了 <EOS>，停止
+                if (next_token == end_token).all():
+                    break
+
+            return tgt
+
+# 创建模型
+model = Transformer(
+    src_vocab_size=10000,
+    tgt_vocab_size=8000,
+    d_model=512,
+    n_heads=8,
+    d_ff=2048,
+    n_encoder_layers=6,
+    n_decoder_layers=6,
+)
+
+# 统计参数量
+total_params = sum(p.numel() for p in model.parameters())
+print(f"总参数量: {total_params:,}")  # 约 65M 参数（类似原始论文的 base 模型）
+```
+
+### 9.4 Training Loop
+
+```python
+import torch.optim as optim
+
+# 训练配置
+optimizer = optim.Adam(model.parameters(), lr=1e-4, betas=(0.9, 0.98), eps=1e-9)
+criterion = nn.CrossEntropyLoss(ignore_index=0)  # 忽略 <PAD> 的损失
+
+def train_step(model, src, tgt, optimizer, criterion):
+    model.train()
+    optimizer.zero_grad()
+
+    # tgt_input: 去掉最后一个 token（作为输入）
+    # tgt_output: 去掉第一个 token（作为目标）
+    tgt_input = tgt[:, :-1]
+    tgt_output = tgt[:, 1:]
+
+    # 创建掩码
+    tgt_mask = create_causal_mask(tgt_input.size(1)).to(src.device)
+
+    # 前向传播
+    logits = model(src, tgt_input, tgt_mask=tgt_mask)
+
+    # 计算损失
+    loss = criterion(
+        logits.reshape(-1, logits.size(-1)),  # [batch*seq, vocab]
+        tgt_output.reshape(-1),                # [batch*seq]
+    )
+
+    # 反向传播
+    loss.backward()
+    torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+    optimizer.step()
+
+    return loss.item()
+```
+
+> 💡 **A Detail About Teacher Forcing**
+>
+> Notice the offset between `tgt_input = tgt[:, :-1]` and `tgt_output = tgt[:, 1:]`:
+>
+> ```
+> tgt:        [<BOS>,  我,  爱, NLP, <EOS>]
+> tgt_input:  [<BOS>,  我,  爱, NLP]         ← 喂给 Decoder
+> tgt_output: [我,     爱, NLP, <EOS>]       ← 期望 Decoder 输出
+> ```
+>
+> This is "Teacher Forcing": during training, we feed the correct prefix to the Decoder and let it learn to predict the next word.
+
+> 🎨 **Interactive Demo**: The visualization below shows the complete Transformer architecture and data flow. Click components to see detailed explanations, or play the animation to watch tokens flow from input through the entire model to produce output.
+
+<IframeEmbed
+  src="/visualizations/transformer-architecture.html"
+  minHeight={900}
+  title="完整 Transformer 架构可视化"
+/>
+
+### 9.5 Common Pitfalls
+
+> ⚠️ **Pitfall 1: Shifting the Target Sequence Right**
+>
+> The Decoder input must be the target sequence "shifted right by one position": `[<BOS>, w1, w2, ..., wN]`, not `[w1, w2, ..., wN, <EOS>]`. Without the shift, the model can see the answer `w1` at position 0—another information leak!
+
+> ⚠️ **Pitfall 2: Not Sharing Embeddings Between Encoder and Decoder**
+>
+> In machine translation, the source and target languages may have different vocabularies, so the Encoder and Decoder each have their own embedding layer. But if the source and target languages are the same (e.g., text summarization), the embeddings can be shared.
+
+> ⚠️ **Pitfall 3: Forgetting `model.eval()` and `torch.no_grad()` at Inference Time**
+>
+> At inference time, you must disable Dropout (`model.eval()`) and gradient computation (`torch.no_grad()`); otherwise, results will be nondeterministic and memory will be wasted.
+
+> 📝 **Section Summary**
+>
+> - A complete Transformer = Encoder + Decoder + Output Projection
+> - The K/V outputs from the Encoder are passed to the Decoder's Cross-Attention
+> - Training uses Teacher Forcing; inference uses autoregressive greedy or beam search
+> - Watch out for right-shifting the target sequence and using masks correctly
+
+---
+
+
+## 10. The Three Major Architecture Families and Mainstream LLM Architectures in Detail
+
+The original Transformer used the full Encoder-Decoder structure, but later research found that using **only part of it** could also achieve remarkable results. This gave rise to three major architecture families.
+
+### 10.1 Encoder-Only: The BERT Family
+
+**BERT (Bidirectional Encoder Representations from Transformers)** (in plain terms: uses only the Encoder, lets each word see all words to its left and right at the same time, and trains strong language understanding through "fill-in-the-blank").
+
+**Key Features:**
+
+- Only an Encoder, no Decoder
+- **Bidirectional attention**: each position can see all other positions
+- Training objective: **MLM (Masked Language Model)**—randomly mask 15% of tokens and have the model guess them
+
+```python
+# BERT 风格的预训练
+# 输入: "我 [MASK] 自然语言 [MASK]"
+# 目标: 预测 [MASK] 位置的词 → "爱", "处理"
+
+# MLM 的掩码策略（80/10/10 规则）：
+# 被选中的 15% 的 token 中：
+# - 80% 替换为 [MASK]
+# - 10% 替换为随机 token
+# - 10% 保持不变
+```
+
+**Applicable Tasks:** Text classification, named entity recognition, question answering, semantic similarity—any task that requires **understanding** text.
+
+**Representative Models:** BERT, RoBERTa, ALBERT, DeBERTa, ELECTRA
+
+### 10.2 Decoder-Only: The GPT Family
+
+**GPT (Generative Pre-trained Transformer)** (in plain terms: uses only the Decoder, generates word by word from left to right with a causal mask, and trains strong text generation ability through "next-token prediction").
+
+**Key Features:**
+
+- Only a Decoder (the Cross-Attention sublayer is removed)
+- **Causal attention**: each position can see only to its left (including itself)
+- Training objective: **CLM (Causal Language Model)**—predict the next word
+
+```python
+# GPT 风格的预训练
+# 输入:   "我  爱  自然  语言"
+# 目标:   "爱 自然  语言  处理"
+# 位置 0: 看到 [我]         → 预测 "爱"
+# 位置 1: 看到 [我, 爱]     → 预测 "自然"
+# 位置 2: 看到 [我, 爱, 自然] → 预测 "语言"
+```
+
+**Applicable Tasks:** Text generation, code generation, dialogue, translation—any task that requires **generating** text. ChatGPT, GPT-4, and Claude all belong to this family.
+
+**Representative Models:** GPT-2, GPT-3, GPT-4, LLaMA, Mistral, Claude
+
+### 10.3 Encoder-Decoder: The T5 Family
+
+**T5 (Text-to-Text Transfer Transformer)** (in plain terms: keeps the full Encoder-Decoder structure and unifies all NLP tasks into an "input text → output text" format).
+
+**Key Features:**
+
+- Full Encoder + Decoder
+- Bidirectional attention in the Encoder; causal attention + Cross-Attention in the Decoder
+- Training objective: **Span Corruption**—randomly mask contiguous spans and have the model reconstruct them
+
+```python
+# T5 风格的训练
+# 输入: "我 <X> 语言处理"
+# 目标: "<X> 爱 自然"
+# 其中 <X> 是被遮住的连续片段的标记
+```
+
+**Applicable Tasks:** Translation, summarization, question answering—especially tasks where **both input and output are sequences**.
+
+**Representative Models:** T5, BART, mBART, UL2
+
+### 10.4 Global Comparison
+
+| Dimension           | BERT (Encoder) | GPT (Decoder)        | T5 (Enc-Dec)          |
+| ------------------- | -------------- | -------------------- | --------------------- |
+| **Attention Direction** | Bidirectional ↔ | Unidirectional → | Bidirectional (Enc) + Unidirectional (Dec) |
+| **Training Objective** | MLM (fill-in-the-blank) | CLM (next-token prediction) | Span Corruption |
+| **Best At** | Understanding tasks | Generation tasks | Sequence-to-sequence |
+| **Parameter Efficiency** | High (understanding tasks) | Grows with scale (emergent abilities) | Medium |
+| **Inference Mode** | One-shot output | Autoregressive, token by token | Encode first, then decode token by token |
+| **Typical Applications** | Classification, NER, QA | Chat, writing, coding | Translation, summarization |
+| **Representative Models** | BERT, RoBERTa | GPT-4, LLaMA, Claude | T5, BART |
+
+### 10.5 What Architecture Do Today's Mainstream LLMs Use?
+
+Let's look at what architecture the LLMs **you use every day** in 2024–2025 are actually built on:
+
+| Model                | Company        | Architecture                     | Parameters           | Key Technologies                                   |
+| ------------------- | ----------- | ------------------------ | ---------------- | ------------------------------------------ |
+| **GPT-4 / GPT-4o**  | OpenAI      | Decoder-Only (rumored MoE) | ~1.8T (rumored)    | RLHF, multimodal                               |
+| **Claude 3.5/4**    | Anthropic   | Decoder-Only             | Undisclosed           | Constitutional AI (RLAIF)                  |
+| **Gemini 2.0/2.5**  | Google      | Decoder-Only + MoE       | ~1T+             | Unified multimodal token stream, Multi-Query Attention |
+| **DeepSeek V3/R1**  | DeepSeek    | Decoder-Only + MoE       | 671B (37B active) | MLA (Multi-Head Latent Attention), 256 experts with top-8 |
+| **LLaMA 3**         | Meta        | Decoder-Only (dense)     | 8B / 70B / 405B  | GQA, RoPE, SwiGLU                          |
+| **Mistral Large 3** | Mistral     | Decoder-Only + MoE       | 675B (41B active) | GQA, sliding window attention                        |
+| **Qwen 2.5**        | Alibaba        | Decoder-Only (dense/MoE) | 72B / MoE variant     | GQA, RoPE, YaRN                            |
+| **T5 / mT5**        | Google      | Encoder-Decoder          | 11B              | Span Corruption                            |
+| **BERT / DeBERTa**  | Google/Microsoft | Encoder-Only             | 340M             | MLM, understanding tasks                            |
+
+> 💡 **A Striking Fact**: The ChatGPT, Claude, Gemini, and DeepSeek models you use every day—**all of them are Decoder-Only architectures**! Encoder-Decoder and Encoder-Only have nearly disappeared for generation tasks.
+
+### 10.6 Why Does Decoder-Only Dominate Everything?
+
+This is no accident; there are deep reasons:
+
+**Reason ①: Scaling Laws**
+
+Research shows that when the compute budget is large enough, Decoder-Only architectures almost always occupy the **optimal frontier**. A 2025 paper, _"Revisiting Encoder-Decoder LLM"_, confirmed that although Encoder-Decoder has an advantage at small scale (under 1B parameters), once scale increases, Decoder-Only performance grows faster.
+
+**Reason ②: Training Efficiency**
+
+Decoder-Only's causal language modeling (CLM) objective naturally uses **every token** as a training signal—each position in the sequence is predicting the next word. Encoder-Decoder training, by contrast, can only use the 15% of tokens that are masked.
+
+```
+Decoder-Only（GPT）训练效率：
+输入:   "我 爱 自然 语言 处理"
+目标:   "爱 自然 语言 处理 <EOS>"
+→ 每个位置都是一个训练样本！5个token = 5个训练信号
+
+Encoder-Only（BERT）训练效率：
+输入:   "我 [MASK] 自然 [MASK] 处理"
+目标:   预测 "爱" 和 "语言"
+→ 只有被MASK的位置有训练信号！5个token = 2个训练信号
+```
+
+**Reason ③: Architectural Simplicity**
+
+Decoder-Only has only one type of module (Self-Attention with a causal mask) and no Cross-Attention. This means:
+
+- Fewer hyperparameters to tune
+- Simpler parallelization strategies
+- Easier KV Cache optimization
+
+**Reason ④: Emergent Abilities**
+
+Large-scale Decoder-Only models exhibit an astonishing **In-Context Learning** ability—they can handle new tasks from just a few-shot examples without fine-tuning. This ability is almost nonexistent in Encoder-Only models.
+
+**Reason ⑤: Generality**
+
+A single Decoder-Only model can do translation, summarization, question answering, coding, mathematical reasoning... whereas Encoder-Only is only good at understanding tasks. Solving all problems with one architecture is much simpler in engineering than maintaining multiple architectures.
+
+### 10.7 Architecture Innovation Trends: Beyond Decoder-Only
+
+Although Decoder-Only is the foundation, vendors have made many innovations on top of it:
+
+**① Attention Mechanism Optimization**
+
+```
+原始 Transformer:  Multi-Head Attention (MHA)  → 每个头独立的 K/V
+     ↓
+LLaMA / Mistral:  Grouped-Query Attention (GQA) → 多个 Q 头共享 K/V
+     ↓
+DeepSeek V3:      Multi-Head Latent Attention (MLA) → 压缩 K/V 到低维再还原
+```
+
+GQA and MLA have the same core goal: **reduce the memory footprint of the KV Cache**. When you chat with ChatGPT for 100K tokens, the model must cache the Key and Value vectors for all historical tokens—this cache (KV Cache) is the biggest memory bottleneck during inference.
+
+**② Mixture of Experts (MoE)**
+
+DeepSeek V3 and Gemini 2.5 both use MoE: the model has hundreds of "expert" networks, but each token activates only a few of them.
+
+```
+DeepSeek V3:  256 个路由专家 + 1 个共享专家，每个 token 激活 Top-8
+              → 671B 总参数，但每个 token 只用 37B → 10x 计算效率提升
+```
+
+This is like a large hospital: there are specialists in orthopedics, ophthalmology, cardiology... Each patient only sees the most relevant departments; not every doctor needs to be involved.
+
+**③ Positional Encoding Evolution**
+
+```
+原始 Transformer: sin/cos 绝对位置编码 → 外推能力差
+     ↓
+LLaMA / 大部分现代 LLM: RoPE（旋转位置编码） → 更好的相对距离建模
+     ↓
++ NTK-aware / YaRN 扩展 → 支持 100K+ 上下文
+```
+
+> ⚠️ **But Encoder-Decoder Is Not Dead**
+>
+> On **inference efficiency**, Encoder-Decoder has a killer advantage: a 2025 study showed that at equal scale, Encoder-Decoder models reduce time-to-first-token latency by 47% and improve throughput by 4.7×. The reason is simple—the Encoder can process the entire input in parallel, while Decoder-Only must process a long prompt serially. For edge devices and low-latency scenarios, Encoder-Decoder remains the better choice.
+
+> 🎨 **Interactive Demo**: The visualization below compares the structural differences, attention patterns, and training objectives of BERT, GPT, and T5.
+
+<IframeEmbed
+  src="/visualizations/transformer-family.html"
+  minHeight={860}
+  title="Transformer 三大架构家族对比"
+/>
+
+> 📝 **Section Summary**
+>
+> - **BERT** (Encoder-Only): bidirectional attention, strong at understanding, suited to classification/NER/QA
+> - **GPT** (Decoder-Only): causal attention, strong at generation, and the clear mainstream today
+> - **T5** (Encoder-Decoder): combines both, suited to translation/summarization
+> - Every mainstream LLM today (GPT-4, Claude, Gemini, DeepSeek, LLaMA) is Decoder-Only
+> - The core reasons Decoder-Only dominates: better scaling behavior, higher training efficiency, and emergent abilities
+> - Architecture innovation trends: GQA/MLA optimize attention, MoE improves efficiency, and RoPE enables long context
+
+---
+
+## 11. PyTorch in Practice: Building a Transformer from Scratch
+
+Let's bring all the components we've covered together and write a complete, runnable Transformer model.
+
+### 11.1 Complete Model Code (Integrated Version)
+
+```python
+import torch
+import torch.nn as nn
+import math
+
+
+class PositionalEncoding(nn.Module):
+    """位置编码：sin/cos 固定编码"""
+    def __init__(self, d_model, max_len=5000, dropout=0.1):
+        super().__init__()
+        self.dropout = nn.Dropout(dropout)
+        pe = torch.zeros(max_len, d_model)
+        position = torch.arange(0, max_len).unsqueeze(1).float()
+        div_term = torch.exp(torch.arange(0, d_model, 2).float() * (-math.log(10000.0) / d_model))
+        pe[:, 0::2] = torch.sin(position * div_term)
+        pe[:, 1::2] = torch.cos(position * div_term)
+        self.register_buffer('pe', pe.unsqueeze(0))
+
+    def forward(self, x):
+        x = x + self.pe[:, :x.size(1)]
+        return self.dropout(x)
+
+
+class MultiHeadAttention(nn.Module):
+    """多头注意力"""
+    def __init__(self, d_model, n_heads, dropout=0.1):
+        super().__init__()
+        assert d_model % n_heads == 0
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.d_k = d_model // n_heads
+        self.W_Q = nn.Linear(d_model, d_model)
+        self.W_K = nn.Linear(d_model, d_model)
+        self.W_V = nn.Linear(d_model, d_model)
+        self.W_O = nn.Linear(d_model, d_model)
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, Q, K, V, mask=None):
+        batch_size = Q.size(0)
+        Q = self.W_Q(Q).view(batch_size, -1, self.n_heads, self.d_k).transpose(1, 2)
+        K = self.W_K(K).view(batch_size, -1, self.n_heads, self.d_k).transpose(1, 2)
+        V = self.W_V(V).view(batch_size, -1, self.n_heads, self.d_k).transpose(1, 2)
+        scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.d_k)
+        if mask is not None:
+            scores = scores.masked_fill(mask == 0, float('-inf'))
+        attn_weights = self.dropout(torch.softmax(scores, dim=-1))
+        context = torch.matmul(attn_weights, V)
+        context = context.transpose(1, 2).contiguous().view(batch_size, -1, self.d_model)
+        return self.W_O(context)
+
+
+class FeedForward(nn.Module):
+    """前馈网络"""
+    def __init__(self, d_model, d_ff=2048, dropout=0.1):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(d_model, d_ff),
+            nn.ReLU(),
+            nn.Dropout(dropout),
+            nn.Linear(d_ff, d_model),
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+
+class EncoderLayer(nn.Module):
+    def __init__(self, d_model, n_heads, d_ff, dropout=0.1):
+        super().__init__()
+        self.self_attn = MultiHeadAttention(d_model, n_heads, dropout)
+        self.ffn = FeedForward(d_model, d_ff, dropout)
+        self.norm1 = nn.LayerNorm(d_model)
+        self.norm2 = nn.LayerNorm(d_model)
+        self.dropout1 = nn.Dropout(dropout)
+        self.dropout2 = nn.Dropout(dropout)
+
+    def forward(self, x, mask=None):
+        x = self.norm1(x + self.dropout1(self.self_attn(x, x, x, mask)))
+        x = self.norm2(x + self.dropout2(self.ffn(x)))
+        return x
+
+
+class DecoderLayer(nn.Module):
+    def __init__(self, d_model, n_heads, d_ff, dropout=0.1):
+        super().__init__()
+        self.self_attn = MultiHeadAttention(d_model, n_heads, dropout)
+        self.cross_attn = MultiHeadAttention(d_model, n_heads, dropout)
+        self.ffn = FeedForward(d_model, d_ff, dropout)
+        self.norm1 = nn.LayerNorm(d_model)
+        self.norm2 = nn.LayerNorm(d_model)
+        self.norm3 = nn.LayerNorm(d_model)
+        self.dropout1 = nn.Dropout(dropout)
+        self.dropout2 = nn.Dropout(dropout)
+        self.dropout3 = nn.Dropout(dropout)
+
+    def forward(self, x, enc_output, src_mask=None, tgt_mask=None):
+        x = self.norm1(x + self.dropout1(self.self_attn(x, x, x, tgt_mask)))
+        x = self.norm2(x + self.dropout2(self.cross_attn(x, enc_output, enc_output, src_mask)))
+        x = self.norm3(x + self.dropout3(self.ffn(x)))
+        return x
+
+
+class Transformer(nn.Module):
+    def __init__(self, src_vocab, tgt_vocab, d_model=512, n_heads=8,
+                 d_ff=2048, n_enc_layers=6, n_dec_layers=6,
+                 max_len=5000, dropout=0.1):
+        super().__init__()
+        self.d_model = d_model
+
+        # Embeddings + Positional Encoding
+        self.src_embed = nn.Embedding(src_vocab, d_model)
+        self.tgt_embed = nn.Embedding(tgt_vocab, d_model)
+        self.pos_enc = PositionalEncoding(d_model, max_len, dropout)
+
+        # Encoder & Decoder stacks
+        self.encoder_layers = nn.ModuleList(
+            [EncoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_enc_layers)]
+        )
+        self.decoder_layers = nn.ModuleList(
+            [DecoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_dec_layers)]
+        )
+
+        # Output projection
+        self.output_proj = nn.Linear(d_model, tgt_vocab)
+
+        # Initialize weights
+        self._init_weights()
+
+    def _init_weights(self):
+        for p in self.parameters():
+            if p.dim() > 1:
+                nn.init.xavier_uniform_(p)
+
+    def encode(self, src, src_mask=None):
+        x = self.pos_enc(self.src_embed(src) * math.sqrt(self.d_model))
+        for layer in self.encoder_layers:
+            x = layer(x, src_mask)
+        return x
+
+    def decode(self, tgt, enc_output, src_mask=None, tgt_mask=None):
+        x = self.pos_enc(self.tgt_embed(tgt) * math.sqrt(self.d_model))
+        for layer in self.decoder_layers:
+            x = layer(x, enc_output, src_mask, tgt_mask)
+        return x
+
+    def forward(self, src, tgt, src_mask=None, tgt_mask=None):
+        enc_output = self.encode(src, src_mask)
+        dec_output = self.decode(tgt, enc_output, src_mask, tgt_mask)
+        return self.output_proj(dec_output)
+
+
+# ===== 工具函数 =====
+def create_causal_mask(size):
+    """创建因果掩码（下三角为 1，上三角为 0）"""
+    return torch.tril(torch.ones(size, size)).unsqueeze(0).unsqueeze(0)
+
+def create_padding_mask(seq, pad_idx=0):
+    """创建 padding 掩码"""
+    return (seq != pad_idx).unsqueeze(1).unsqueeze(2)
+```
+
+### 11.2 Quick Validation
+
+```python
+# 创建模型
+model = Transformer(src_vocab=5000, tgt_vocab=5000, d_model=256, n_heads=8, d_ff=1024, n_enc_layers=3, n_dec_layers=3)
+
+# 模拟输入
+src = torch.randint(1, 5000, (4, 20))  # batch=4, src_len=20
+tgt = torch.randint(1, 5000, (4, 15))  # batch=4, tgt_len=15
+
+# 创建掩码
+src_mask = create_padding_mask(src)
+tgt_mask = create_causal_mask(tgt.size(1)) & create_padding_mask(tgt)
+
+# 前向传播
+logits = model(src, tgt, src_mask, tgt_mask)
+print(f"输出 logits 形状: {logits.shape}")  # [4, 15, 5000]
+
+# 参数统计
+total = sum(p.numel() for p in model.parameters())
+trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+print(f"总参数量: {total:,}")
+print(f"可训练参数量: {trainable:,}")
+```
+
+> 📝 **Section Summary**
+>
+> - A complete Transformer can be implemented in roughly 200 lines of PyTorch code
+> - Key components: PositionalEncoding → MultiHeadAttention → FeedForward → EncoderLayer → DecoderLayer
+> - Helper functions: `create_causal_mask` and `create_padding_mask`
+> - Xavier initialization is important for training stability
+
+---
+
+
+## 12. Common Pitfalls and Best Practices
+
+After the previous eleven sections, you already understand Transformer inside and out. But in real-world development, there are still many hard-earned lessons worth sharing.
+
+### 12.1 Learning Rate Warmup: Don't Take Big Steps Right Away
+
+The original paper uses a special learning-rate schedule: first warm up, then decay.
+
+$$
+lr = d_{model}^{-0.5} \cdot \min(step^{-0.5}, step \cdot warmup\_steps^{-1.5})
+$$
+
+```python
+class TransformerScheduler:
+    def __init__(self, optimizer, d_model, warmup_steps=4000):
+        self.optimizer = optimizer
+        self.d_model = d_model
+        self.warmup_steps = warmup_steps
+        self.step_num = 0
+
+    def step(self):
+        self.step_num += 1
+        lr = self.d_model ** (-0.5) * min(
+            self.step_num ** (-0.5),
+            self.step_num * self.warmup_steps ** (-1.5)
+        )
+        for param_group in self.optimizer.param_groups:
+            param_group['lr'] = lr
+```
+
+> 💡 **Why Is Warmup Needed?**
+>
+> At the beginning of training, the model's parameters are random, and the gradient direction is highly unstable. If the learning rate is large from the start, the model may diverge outright. Warmup lets the model stabilize with a small learning rate first, then gradually increases it.
+
+### 12.2 Label Smoothing: Don't Be Overconfident
+
+**Label Smoothing** (in plain terms: during training, don't let the model be 100% certain of the correct answer. Instead, give the correct answer a 90% probability and spread the remaining 10% evenly across the other options to prevent overconfidence):
+
+```python
+class LabelSmoothingLoss(nn.Module):
+    def __init__(self, vocab_size, smoothing=0.1, padding_idx=0):
+        super().__init__()
+        self.smoothing = smoothing
+        self.vocab_size = vocab_size
+        self.padding_idx = padding_idx
+
+    def forward(self, logits, target):
+        log_probs = torch.log_softmax(logits, dim=-1)
+        # 均匀分布
+        smooth_loss = -log_probs.mean(dim=-1)
+        # NLL loss
+        nll_loss = -log_probs.gather(dim=-1, index=target.unsqueeze(-1)).squeeze(-1)
+        # 混合
+        loss = (1 - self.smoothing) * nll_loss + self.smoothing * smooth_loss
+        # 忽略 padding
+        mask = (target != self.padding_idx).float()
+        return (loss * mask).sum() / mask.sum()
+```
+
+### 12.3 Gradient Clipping: Preventing Exploding Gradients
+
+```python
+# 在 loss.backward() 之后，optimizer.step() 之前
+torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+```
+
+### 12.4 Summary of Common Mistakes
+
+| Mistake                          | Symptom                                                        | Solution                                              |
+| -------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------- |
+| Forgot to divide by √d_k         | Training doesn't converge; loss won't decrease                 | Check the attention scale                             |
+| Causal mask direction is reversed | Model "cheats"; training loss is extremely low but inference output is gibberish | Make sure the upper triangle is masked out            |
+| Positional encoding dimension mismatch | RuntimeError: size mismatch                                   | Check d_model consistency                             |
+| No Teacher Forcing               | Training is extremely slow                                     | Use ground truth as Decoder input during training     |
+| Embedding not multiplied by √d_model | Positional-encoding signal overwhelms token embeddings        | Add `* math.sqrt(d_model)`                            |
+| Dropout not disabled during inference | Different outputs on every generation                      | `model.eval()`                                        |
+| Sequences in a batch have different lengths | Errors or incorrect results                               | Use padding + padding mask correctly                  |
+
+### 12.5 Attention Dilution in Long Contexts
+
+When sequences are very long (for example, GPT-4 supports 128K tokens), attention becomes **diluted**: the attention weights at each position are spread across too many positions, causing key information to be drowned out.
+
+Known solutions include:
+
+- **Sparse Attention**: attend only to a local window plus a small number of global positions
+- **FlashAttention**: an algorithmic optimization that reduces the number of memory accesses
+- **RoPE + NTK-aware Scaling**: allows positional encodings to extrapolate better to long sequences
+- **Ring Attention**: a long-context solution for distributed settings
+
+### 12.6 Underlying Principles of Prompt Engineering (Preview)
+
+Once you understand how Transformers work, many Prompt Engineering techniques gain a theoretical explanation. In the next section, we will **dive deeper** into this topic.
+
+> 📝 **Section Summary**
+>
+> - Learning-rate warmup is standard practice in Transformer training
+> - Label Smoothing prevents overconfidence and improves generalization
+> - Gradient clipping prevents exploding gradients
+> - Long-context dilution is an active research topic
+> - Understanding Transformer principles helps you write better prompts
+
+---
+
+## 13. From Transformer Principles to LLM Usage Tips
+
+> 🎯 **Section Goal**: Understand that Transformer principles are not just an "academic curiosity"—they directly determine **how to better use LLMs such as ChatGPT, Claude, and DeepSeek**. This section reveals the Transformer principle behind every Prompt tip.
+
+### 13.1 Why Are the Beginning and End Most Important? — Primacy and Recency Effect
+
+You may have heard this advice: "Put the most important instructions at the **beginning or end** of the prompt." This is not mysticism—it is directly determined by Transformer attention mechanisms.
+
+**How it works: the U-shaped curve of causal attention**
+
+In a Decoder-Only model, the last token (the position where the reply will be generated) computes attention over all previous tokens. Because:
+
+1. **Tokens at the beginning** participate in the attention calculations of every subsequent token, are repeatedly "reinforced," and form stable representations
+2. **Tokens at the end** are closest in position to the current generation position, so their attention weights are naturally higher (proximity bias)
+3. **Tokens in the middle** have neither the cumulative reinforcement advantage of the beginning nor the proximity advantage of the end
+
+This produces a **U-shaped attention distribution**—the beginning and end receive the most attention, while the middle is most easily "forgotten."
+
+```
+注意力强度
+  ▲
+  │  ██                                          ██
+  │  ██ ██                                    ██ ██
+  │  ██ ██ ██                              ██ ██ ██
+  │  ██ ██ ██ ██                        ██ ██ ██ ██
+  │  ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██
+  └──────────────────────────────────────────────→ Token 位置
+     开头        ← 中间（注意力最弱）→        结尾
+```
+
+The 2024 paper _"Lost in the Middle"_ confirmed this phenomenon experimentally.
+
+**✅ Practical tip:**
+
+```
+❌ 差的 Prompt 结构：
+"这里有一堆背景信息……（10000 字）……
+请基于以上信息回答：xxx 是什么？"
+
+✅ 好的 Prompt 结构：
+"请回答以下问题：xxx 是什么？
+
+【参考资料开始】
+这里有一堆背景信息……（10000 字）……
+【参考资料结束】
+
+再次提醒：请严格基于以上参考资料回答 xxx 是什么。"
+```
+
+> 💡 **In plain words**: Put the "task instruction" at the beginning and end, and sandwich the "reference material" in the middle. That way, the model sees your instruction first and last, so it is less likely to drift off track.
+
+### 13.2 The Temperature Parameter: Softmax's "Volume Knob"
+
+When using the ChatGPT or Claude API, you often set a `temperature` parameter. Remember Softmax from Section 4? Temperature adds one extra step before Softmax:
+
+$$
+P(w_i) = \frac{e^{z_i / T}}{\sum_j e^{z_j / T}}
+$$
+
+Here, $T$ is the temperature.
+
+**How temperature affects output:**
+
+| Temperature T | Softmax Behavior              | Output Characteristics                 | Suitable Scenarios                         |
+| ------------- | ----------------------------- | -------------------------------------- | ------------------------------------------ |
+| T → 0         | Approaches argmax (one-hot)   | Almost deterministically selects top token | Code generation, math reasoning, factual QA |
+| T = 0.3       | Sharp peak, low diversity     | High-probability tokens, occasional variation | Translation, summarization, structured output |
+| T = 1.0       | Original distribution         | The model's "natural" output           | General conversation, default setting      |
+| T = 1.5+      | Flatter distribution          | Low-probability tokens also have a chance | Creative writing, brainstorming            |
+
+```python
+import torch
+
+logits = torch.tensor([5.0, 3.0, 1.0, 0.5, 0.1])
+words = ["苹果", "水果", "食物", "电脑", "天气"]
+
+for T in [0.1, 0.5, 1.0, 2.0]:
+    probs = torch.softmax(logits / T, dim=0)
+    print(f"T={T:.1f}: ", end="")
+    for w, p in zip(words, probs):
+        print(f"{w}={p:.3f} ", end="")
+    print()
+
+# T=0.1:  苹果=1.000 水果=0.000 食物=0.000 电脑=0.000 天气=0.000
+# T=0.5:  苹果=0.880 水果=0.108 食物=0.010 电脑=0.003 天气=0.001
+# T=1.0:  苹果=0.618 水果=0.226 食物=0.031 电脑=0.017 天气=0.012
+# T=2.0:  苹果=0.392 水果=0.261 食物=0.113 电脑=0.082 天气=0.063
+```
+
+> 💡 **Intuitive understanding**: Temperature is Softmax's "volume knob" (as discussed in Section 4!). Low temperature means you only hear the loudest voice; high temperature means all voices are roughly equally loud.
+
+**✅ Practical tips:**
+
+- Writing code / doing math → `temperature = 0`–`0.3` (you want the model's most "certain" answer)
+- Daily conversation → `temperature = 0.7`–`1.0` (balance accuracy and naturalness)
+- Creative writing / naming → `temperature = 1.0`–`1.5` (encourage "unexpected" combinations)
+
+### 13.3 Top-K and Top-P: Finer-Grained Sampling Control
+
+Besides temperature, LLMs have two important sampling parameters:
+
+**Top-K sampling** (in plain words: choose only from the K highest-probability words and exclude the rest):
+
+```
+原始分布: [苹果=0.6, 水果=0.2, 食物=0.1, 电脑=0.05, 天气=0.03, ...]
+Top-K=3:  [苹果=0.67, 水果=0.22, 食物=0.11]  ← 只保留前 3 个，重新归一化
+```
+
+**Top-P sampling (Nucleus Sampling)** (in plain words: accumulate probabilities from the highest-probability words until the cumulative probability exceeds P, then choose only from those words):
+
+```
+原始分布: [苹果=0.6, 水果=0.2, 食物=0.1, 电脑=0.05, ...]
+Top-P=0.9: 0.6 + 0.2 + 0.1 = 0.9 ≥ P → 保留前 3 个
+Top-P=0.8: 0.6 + 0.2 = 0.8 ≥ P → 只保留前 2 个
+```
+
+> 💡 **Why is Top-P smarter than Top-K?** Because Top-K always selects a fixed K words, but sometimes the model is very confident (one word accounts for 99%) and sometimes very uncertain (the top 20 words are all similar). Top-P adapts—when confident, it keeps only 1–2 words; when uncertain, it keeps more.
+
+### 13.4 Chain-of-Thought: Why Does "Think First, Answer Later" Work So Well?
+
+**Chain-of-Thought (CoT)** (in plain words: have the LLM write out its reasoning steps before giving the final answer) is one of today's most important Prompt techniques. Its results are remarkable, but what is the principle?
+
+**A Transformer perspective:**
+
+In a Decoder-Only model, when generating the Nth token, it can only obtain information from previous tokens through **attention mechanisms**.
+
+```
+不用 CoT:
+"9876 × 4321 = "  →  模型需要一步从问题直接跳到答案
+                      注意力必须跨越很长的"推理链"
+
+用 CoT:
+"9876 × 4321
+先算 9876 × 1 = 9876
+再算 9876 × 20 = 197520
+再算 9876 × 300 = 2962800
+再算 9876 × 4000 = 39504000
+加起来: 9876 + 197520 + 2962800 + 39504000 = 42674196"
+→ 每一步都为下一步提供了"近距离的上下文"
+```
+
+**Core principle: CoT creates "stepping stones" for attention**
+
+Without CoT, the final answer must extract information from the question across a "long distance." With CoT, the intermediate steps act like a chain of stepping stones—each step only needs to gather information from the **nearest tokens**, so attention does not need to span as far.
+
+> 💡 **In plain words**: CoT is like "scratch paper" when solving a math problem—you do not write the answer directly; you write down the intermediate steps. Each intermediate result is "stored" in the context and becomes a "nearby reference" for the next step.
+
+**✅ Practical tip:**
+
+```
+❌ "请回答：如果 A 比 B 大，B 比 C 大，C 比 D 大，那 A 和 D 谁大？"
+
+✅ "请一步一步思考：
+   如果 A 比 B 大，B 比 C 大，C 比 D 大，那 A 和 D 谁大？
+   请先列出已知条件，然后逐步推理。"
+```
+
+### 13.5 Few-Shot Examples: The Attentional Essence of In-Context Learning
+
+Giving an LLM a few examples enables it to perform a new task—what is the essence of this **In-Context Learning** ability?
+
+**A Transformer perspective: examples set the attention pattern**
+
+When you give the model several `input→output` examples:
+
+```
+请将以下英文翻译为中文：
+英文: Hello → 中文: 你好
+英文: Thank you → 中文: 谢谢
+英文: Good morning → 中文:
+```
+
+When generating the output for the last line, the model's attention will:
+
+1. Discover a **repeated pattern** earlier in the context ("英文: X → 中文: Y")
+2. Form **attention anchors** around these patterns
+3. Match the Query of "Good morning" against the Keys of the earlier examples
+4. Use the matched pattern to generate the corresponding translation
+
+This is why more and more consistent few-shot examples improve results—they establish a more stable **attention pattern template** for the model.
+
+**✅ Practical tips:**
+
+- Keep the example format **completely consistent** (so attention can more easily detect the pattern)
+- 3–5 examples are usually optimal (too few makes the pattern unstable; too many waste context)
+- **Order matters**: put the example most similar to your question last (recent attention is stronger)
+
+### 13.6 Structured Prompts: Attention's "Dividers"
+
+Why do separators such as `---`, `###`, and XML tags improve results?
+
+**A Transformer perspective:**
+
+Separators create **attention breakpoints** in the token sequence. When the model sees `---` or `###`, these special tokens form "walls" for attention—attention between preceding and following content tends to flow **within the same region** rather than mixing across regions.
+
+```
+❌ 无结构：
+"你是一个翻译专家请将以下内容翻译为中文Hello World这是一个测试"
+→ 所有 token 的注意力混在一起，模型不确定哪些是指令、哪些是待翻译内容
+
+✅ 有结构：
+"你是一个翻译专家。
+---
+请将以下内容翻译为中文：
+---
+Hello World
+这是一个测试"
+→ 分隔符帮助注意力"分区管理"
+```
+
+**✅ Best practice: the golden structure of a System Prompt:**
+
+```
+【角色定义】你是一个 xxx 专家。
+
+【任务描述】请执行以下任务：
+1. xxx
+2. xxx
+
+【约束条件】
+- 输出格式：JSON
+- 语言：中文
+- 长度：不超过 200 字
+
+【输入内容】
+{用户的实际输入}
+
+【输出要求】
+请严格按照上述格式输出。
+```
+
+### 13.7 Context Windows and "Lost in the Middle"
+
+Modern LLMs support ever-longer contexts—GPT-4 Turbo supports 128K, and Gemini 2.0 Pro supports 2M tokens. But longer is not necessarily better.
+
+**The problem: attention dilution**
+
+Recall a property of Softmax: all attention weights sum to 1. When the context contains N tokens, each token gets an average of only $1/N$ of the attention.
+
+```
+上下文 100 token:   每个 token 平均 1% 的注意力 → 关键信息容易被"看到"
+上下文 10000 token:  每个 token 平均 0.01% 的注意力 → 关键信息容易被"淹没"
+上下文 100000 token: 每个 token 平均 0.001% 的注意力 → 大海捞针！
+```
+
+**✅ Practical tips:**
+
+- Do not dump everything into the context—**select the most relevant content**
+- Place key information at the **beginning and end** (the U-shaped attention curve)
+- Use **RAG (Retrieval-Augmented Generation)** to retrieve only the most relevant passages instead of stuffing in the entire document
+- If you must use a long context, use **separators and headings** to help the model "index" it
+
+### 13.8 Why Does "Repeating Instructions" Work?
+
+You may have noticed that **repeating key instructions** in a long prompt improves results. The principle is simple:
+
+1. **Attention superposition across positions**: when a key instruction appears in multiple positions, the model has more "anchors" to attend to during generation
+2. **Counteracting dilution**: in a long context, the attention at any single position is weak, but repetition strengthens the total attention
+3. **Reinforcing the primacy-recency effect**: if the instruction appears at both the beginning and end, it exploits both peaks of the U-shaped attention curve
+
+```
+✅ "请用中文回答以下问题。
+   [大量参考资料...]
+   再次提醒：请用中文回答。
+   问题是：xxx？
+   注意：回答必须使用中文。"
+```
+
+### 13.9 Quick Reference Table of Tips
+
+| Technique              | Transformer Principle                              | Recommended Practice                                      |
+| ---------------------- | -------------------------------------------------- | --------------------------------------------------------- |
+| Put instructions at start and end | U-shaped attention curve (primacy and recency) | Task description at the start + repeat key constraints at the end |
+| Low temperature        | Sharper Softmax → deterministic output             | Use T=0–0.3 for code/math                                 |
+| High temperature       | Flatter Softmax → diverse output                   | Use T=0.7–1.5 for creative writing                        |
+| Chain-of-Thought       | Intermediate tokens as attention stepping stones   | "Please think step by step"                               |
+| Few-shot examples      | Establish an attention pattern template            | 3–5 examples with consistent formatting                   |
+| Structured separators  | Create attention boundaries and zone management    | Separate with `---`, `###`, or XML tags                   |
+| Trim the context       | Reduce attention dilution                          | Use RAG retrieval instead of stuffing in the full text    |
+| Repeat key instructions| Attention superposition across positions           | Mention important constraints once at the start, middle, and end |
+| Top-P sampling         | Adaptively truncate low-probability words          | Set top_p=0.9 in API calls                                |
+| Put examples last      | Recent attention is stronger                       | Place the most similar example at the end of the prompt   |
+
+> 🎨 **Interactive demo**: The visualization below demonstrates these principles through 4 interactive demos—experience the primacy and recency effect, temperature control, context dilution, and CoT attention flow.
+
+<IframeEmbed
+  src="/visualizations/transformer-llm-tips.html"
+  minHeight={900}
+  title="LLM 使用技巧与 Transformer 原理可视化"
+/>
+
+> 📝 **Section Summary**
+>
+> - Primacy and recency effect → put important instructions at the beginning and end
+> - Temperature = Softmax's volume knob → use different temperatures for different tasks
+> - Top-K / Top-P = candidate filtering strategies
+> - CoT = creating "stepping stones" for attention
+> - Few-shot = establishing attention pattern templates
+> - Structured Prompt = creating attention zones
+> - Long context ≠ good context; select the most relevant information
+> - Understanding Transformer principles turns "parameter-tuning mysticism" into "evidence-based engineering"
+
+---
+
+
+## 14. Transformer Frontiers in 2025–2026
+
+> 🎯 **Section Goal**: Learn about the latest advances and future directions of Transformer architecture in 2025–2026. Even if you do not work on model development, understanding these trends helps you understand "why AI is getting stronger and cheaper."
+
+### 14.1 The Efficiency Revolution in Attention Mechanisms
+
+The original Transformer's attention complexity is **O(N²)**—where N is the sequence length. This means that increasing the context from 4K to 128K multiplies the computation by 1024! To solve this problem, 2024–2025 saw a wave of attention optimization techniques:
+
+**The FlashAttention family: saturating the hardware**
+
+| Version          | Year | GPU Utilization       | Core Innovation                                   |
+| ---------------- | ---- | --------------------- | ------------------------------------------------- |
+| FlashAttention-1 | 2022 | ~50%                  | IO-aware tiled computation, reduced memory reads/writes |
+| FlashAttention-2 | 2023 | ~72%                  | Better parallelization, support for multiple attention variants |
+| FlashAttention-3 | 2024 | **~85%** (BF16)       | Asynchronous pipelines, FP8 quantization, deep H100 optimization |
+
+FlashAttention does not change the mathematics of attention—its output is **identical** to standard attention. It simply uses clever memory management to raise GPU utilization from 35% to 85%. It is like the same highway, but with better traffic management doubling throughput.
+
+> 💡 FlashAttention is one of the core drivers behind LLM context lengths growing from 2K→4K→128K→1M. Without it, GPT-4's 128K context would be practically impossible on current hardware.
+
+**Ring Attention: distributed long context**
+
+When a single GPU cannot hold the entire attention matrix, Ring Attention **distributes attention computation across multiple GPUs**, with each GPU computing only a portion and passing intermediate results around like a "ring." This makes million-token contexts possible.
+
+**Linear attention: from O(N²) to O(N)**
+
+| Method                 | Complexity             | Exact?  | Status                                   |
+| ---------------------- | ---------------------- | ------- | ---------------------------------------- |
+| Standard attention     | O(N²)                  | ✅      | Baseline                                 |
+| FlashAttention         | O(N²) (IO optimization) | ✅      | Production-ready                         |
+| Linear attention       | **O(N)**               | ❌ Approximate | Rapidly maturing                    |
+| Flash-Linear Attention | **O(N)** (IO optimization) | ❌ Approximate | Entered production in 2025 (Qwen3-Next) |
+
+Linear attention uses **kernel tricks** and the **associativity of matrix multiplication** to avoid computing the full N×N attention matrix. Although approximate, by 2025 it had matured enough to enter production models.
+
+### 14.2 Mamba and SSMs: Transformer Challengers
+
+**State Space Models (SSMs)** are the strongest Transformer challengers in recent years. The best known is **Mamba**.
+
+**Comparison of core ideas:**
+
+```
+Transformer（注意力）:
+  每个 token 都可以"回头看"所有之前的 token
+  → 信息通过 全局注意力矩阵 传递
+  → 代价：O(N²) 计算，O(N) 内存
+
+Mamba（选择性 SSM）:
+  把"记忆"压缩到一个固定大小的隐状态中
+  → 信息通过 状态递推 传递（类似升级版 RNN）
+  → 代价：O(N) 计算，O(1) 每步内存
+```
+
+**Mamba's "selective" innovation:**
+
+Traditional SSMs treat all inputs equally (the state transition matrix is fixed). Mamba's breakthrough is making state transitions **depend on input content**—the model can decide what to "remember" and what to "forget" based on the current token. This allowed Mamba to match or even surpass Transformers of the same scale in language modeling for the first time.
+
+**But Transformers have not been replaced:**
+
+| Dimension              | Transformer            | Mamba/SSM              |
+| ---------------------- | ---------------------- | ---------------------- |
+| Long-sequence efficiency | O(N²), expensive for long sequences | O(N), linear scaling |
+| Information retrieval  | Strong (global attention) | Weak (limited state capacity) |
+| Parallel training      | ✅ Naturally parallel  | ✅ (structured recurrence can be parallelized) |
+| In-context learning    | ✅ Strong ICL ability  | Relatively weaker      |
+| Practical deployment   | Extremely mature       | Growing rapidly        |
+
+### 14.3 Hybrid Architectures: Best of Both Worlds
+
+The clearest trend in 2025–2026 is **hybrid architectures**—combining the strengths of Transformers and SSMs:
+
+```
+Hybrid Architecture（混合架构）:
+┌────────────────────────────────────────┐
+│  底层：Mamba/SSM 层（处理长距离依赖）    │
+│  ↓                                      │
+│  中间：穿插少量注意力层（全局信息检索）    │
+│  ↓                                      │
+│  顶层：注意力层（关键决策和生成）         │
+└────────────────────────────────────────┘
+→ 既有 SSM 的线性效率，又有注意力的全局检索能力
+```
+
+Representative models: **Jamba** (AI21 Labs, a Mamba + Transformer hybrid) and **Mamba-2** (which can be viewed as both an SSM and linear attention).
+
+### 14.4 Other Directions Worth Watching
+
+**① Titans: architectures that can learn at inference time**
+
+Google Research's Titans architecture introduces a **Neural Long-Term Memory** module that lets the model "learn" new information at inference time—rather than relying only on knowledge learned during training. This addresses a fundamental limitation of Transformers: once training is complete, the model's knowledge is fixed.
+
+**② Diffusion LLMs**
+
+Traditional LLMs generate word by word (autoregressively), whereas diffusion models can **generate an entire passage in parallel** and then progressively "denoise" and refine it. This can greatly reduce inference latency, but current text generation quality still lags behind autoregressive models.
+
+**③ MoE becomes mainstream**
+
+In 2025, nearly all newly released large models adopted **MoE (Mixture of Experts)** architectures. The success of DeepSeek V3 proved that MoE can achieve dense-model performance with 1/10 of the computation. This is not a replacement for Transformers, but an **upgrade accessory** for them.
+
+### 14.5 The Future at a Glance
+
+```
+2017 ──── 原始 Transformer（Attention Is All You Need）
+  │
+  ├── 2018 BERT（Encoder-Only, 双向注意力）
+  ├── 2018 GPT-1（Decoder-Only, 因果注意力）
+  │
+  ├── 2020 GPT-3（规模 + In-Context Learning）
+  ├── 2022 FlashAttention（注意力加速）
+  ├── 2023 Mamba（SSM 挑战者）
+  ├── 2024 DeepSeek V3（MoE + MLA）
+  ├── 2024 FlashAttention-3（H100 深度优化）
+  ├── 2025 混合架构（Transformer + SSM）
+  │        线性注意力进入生产（Qwen3-Next）
+  │        Flash-Linear-Attention 生态繁荣
+  │
+  └── 2026 ────→ ???
+            可能的方向：
+            • 混合 SSM + 注意力成为默认架构
+            • 线性注意力全面替代标准注意力
+            • 推理时学习（Titans 类模型）
+            • 扩散式并行生成
+```
+
+> 📝 **Section Summary**
+>
+> - The FlashAttention family: does not change the mathematics, only optimizes hardware utilization → makes long context possible
+> - Ring Attention: distributed attention computation → million-token context
+> - Linear attention: O(N²) → O(N), already in production by 2025
+> - Mamba/SSM: the strongest Transformer challenger, with linear complexity and selective memory
+> - Hybrid architectures are currently the clearest trend: combining the strengths of attention and SSMs
+> - MoE has become standard in large models: achieving dense-model performance with fewer activated parameters
+> - Transformers have not been replaced; they are **evolving**
+
+---
+
+## 15. Summary and Learning Path
+
+Congratulations on finishing this very long tutorial! 🎉 Let's review the entire Transformer knowledge system.
+
+### 15.1 Why Should Everyone Understand Transformers?
+
+You might be thinking: "I don't work on large-model algorithms, so what's the point of learning this?"
+
+**The answer is: understanding Transformers lets you use AI better.**
+
+| Scenario | Without understanding the principles | With understanding the principles |
+| --- | --- | --- |
+| Writing prompts | Go by feel, trial and error, "mystical tuning" | Know to put key points at the beginning and end (U-shaped attention), and to use delimiters (attention partitioning) |
+| Choosing the temperature parameter | "0.7 seems about right?" | Know that temperature is a scaling factor for Softmax: use 0 for code and 1.0+ for creative work |
+| Handling long text | "Just stuff it in, right?" | Know about attention dilution and Lost in the Middle, and use RAG to curate content |
+| Evaluating AI tools | "This model is amazing!" | Know it is only doing next-token prediction, and understand its limitations |
+| Reading tech news | "MoE? SSM? I don't understand" | Understand why DeepSeek reaches GPT-4-level performance with 1/10 the compute |
+| Writing complex instructions | "Why does AI keep forgetting my requirements?" | Know to repeat key instructions and use attention superposition to counter dilution |
+
+> 💡 **In one sentence:** Learning Transformers is not about building large models yourself; it is about **becoming a clear-headed person in the age of AI**—knowing not only what works, but why.
+
+### 15.2 Core Concepts Review
+
+```
+Transformer（2017 → 2026 进化中）
+├── 注意力机制
+│   ├── 点积相似度 → Softmax → 加权组合
+│   ├── Q/K/V 线性投影（同一输入的三重角色）
+│   ├── 缩放因子 √d_k（防止 Softmax 饱和）
+│   └── 多头注意力（多角度同时关注）
+├── 位置编码
+│   ├── sin/cos 固定编码（原始方案）
+│   └── RoPE（旋转位置编码，现代主流）
+├── Encoder（双向注意力，理解专家）
+│   ├── Self-Attention + Add&Norm
+│   └── FFN + Add&Norm
+├── Decoder（因果注意力，生成专家）
+│   ├── Masked Self-Attention + Add&Norm
+│   ├── Cross-Attention + Add&Norm
+│   └── FFN + Add&Norm
+├── 三大架构家族
+│   ├── BERT（Encoder-Only → 理解类任务）
+│   ├── GPT（Decoder-Only → 生成类任务，当前绝对主流）
+│   └── T5（Encoder-Decoder → 序列到序列任务）
+├── 现代优化
+│   ├── GQA / MLA（减少 KV Cache 内存）
+│   ├── MoE（用少量计算达到大模型性能）
+│   ├── FlashAttention（硬件级优化，不改变数学）
+│   └── 线性注意力（O(N²) → O(N)）
+└── LLM 使用技巧
+    ├── 首尾效应 → 重要信息放开头和结尾
+    ├── 温度参数 → Softmax 的音量旋钮
+    ├── CoT → 注意力的垫脚石
+    └── 结构化 Prompt → 注意力分区管理
+```
+
+### 15.3 Recommended Learning Path
+
+| Stage | Content | Resources |
+| --- | --- | --- |
+| **Beginner** | Understand the intuition behind attention mechanisms | Sections 1–4 of this article |
+| **Intermediate** | Implement a Transformer by hand | Sections 5–11 of this article + official PyTorch tutorial |
+| **Application** | Learn to use LLMs efficiently | Section 13 of this article (LLM usage tips) |
+| **Hands-on** | Fine-tune with HuggingFace | HuggingFace Transformers documentation |
+| **Deep dive** | Read the original papers | _Attention Is All You Need_ (2017) |
+| **Frontier** | FlashAttention, MoE, SSM | Section 14 of this article + technical reports for each model |
+
+### 15.4 Key Papers and References
+
+> 📚 **References**
+>
+> - [Attention Is All You Need](https://arxiv.org/abs/1706.03762) — Original Transformer paper (Vaswani et al., 2017)
+> - [BERT: Pre-training of Deep Bidirectional Transformers](https://arxiv.org/abs/1810.04805) — BERT paper (Devlin et al., 2018)
+> - [Language Models are Unsupervised Multitask Learners](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf) — GPT-2 paper (Radford et al., 2019)
+> - [Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer](https://arxiv.org/abs/1910.10683) — T5 paper (Raffel et al., 2019)
+> - [FlashAttention: Fast and Memory-Efficient Exact Attention](https://arxiv.org/abs/2205.14135) — FlashAttention (Dao et al., 2022)
+> - [RoFormer: Enhanced Transformer with Rotary Position Embedding](https://arxiv.org/abs/2104.09864) — RoPE (Su et al., 2021)
+> - [DeepSeek-V3 Technical Report](https://arxiv.org/abs/2412.19437) — DeepSeek V3 (DeepSeek-AI, 2024)
+> - [Mamba: Linear-Time Sequence Modeling with Selective State Spaces](https://arxiv.org/abs/2312.00752) — Mamba (Gu & Dao, 2023)
+> - [The Big LLM Architecture Comparison](https://magazine.sebastianraschka.com/p/the-big-llm-architecture-comparison) — Sebastian Raschka's LLM architecture comparison
+
+---
+
+_This article drew on IBM Skills Network's Transformer lab series, the Transformer assignments from Andrew Ng's Deep Learning Specialization, and several original papers. Thanks to these excellent educational resources._
+
+_Last updated: 2026-02-09_

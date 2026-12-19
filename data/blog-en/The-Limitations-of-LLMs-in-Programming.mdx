@@ -1,0 +1,160 @@
+---
+title: Limitations of LLMs in Programming
+date: '2025-02-09'
+tags:
+  - LLM
+  - coding agent
+  - context window
+  - reasoning vs. coding
+draft: false
+comments: true
+summary: >-
+  Explores the limitations of LLMs and current agent technologies in
+  programming.
+authors:
+  - allen
+sourceHash: a5b75c9e4b5f2872
+---
+_Source_: https://x.com/lidangzzz/status/1871505849983594677?t=5UnA5rIonz0gelZk-LMAjQ&s=05
+_Author_: [lidangzzz](https://x.com/lidangzzz)
+
+
+## Preface
+
+This post started from a tweet by Li Dang (立党) discussing the real capability boundaries of LLMs and Agents in programming. Reading it, I found a lot that resonated, plus a few thoughts of my own, so I figured I'd expand on it.
+
+<TOCInline toc={props.toc} exclude="写在前面" />
+
+
+## The original post
+
+A lot of people say reasoning = coding, and that o3 is simply the best model at writing code.
+
+My view is that "reasoning" means the ability to be handed a clean, simple problem and return a genius-level answer.
+
+Put it this way: if you dropped o3 into the 20th century, it would undoubtedly have been the greatest theoretical CS scientist in the world. 3-SAT, max flow, min cut, red-black trees, LU decomposition, KMP, all sorts of proof-based cryptographic algorithms — it would knock them all out effortlessly and build the entire TCS edifice in one go.
+
+Solving TCS problems means solving abstracted mathematical, computational, and topological problems, which is essentially a similar capability to "solving math problems."
+
+(But solving CS problems is not the same as solving math problems. I always remind people: CS is not math; CS has no direct relationship with pure math.)
+
+Yet writing code in an actual day job and researching theoretical computer science problems are completely different abilities, different modes, different ways of thinking.
+
+Real-world coding ability isn't just about putting a system together — it also demands intense stress tolerance and memory, and constant hands-on configuring, hands-on testing, hands-on debugging, and all kinds of profiling work.
+
+You need to not only read code in jumps and interact with machines, you also need to interact with colleagues, with a mountain of docs, with all kinds of differently configured environments, with the docs for every dependency — then untangle all of these complicated relationships one by one, hold them in your head, and slowly feel your way through each module and feature.
+
+That is a completely different thing from designing a simple, clean, ingenious, brilliant TCS algorithm.
+
+Also, don't for a second think that an architect is solving high-level, abstract, clean, perfect math problems.
+
+A genuinely qualified architect is precisely the person with the dirtiest hands — the most hands-on with technical details, the most debugging, the most profiling — and then, from all this repetitive, tedious work, keeps synthesizing and reflecting, keeps trying things out with dirty hands, and arrives at the right architectural and design choices.
+
+Anyone who says "only a true architect needs o3-level intelligence" is a complete amateur.
+
+Right now, every coding agent project hits the same immediate dead end: the context window is too small. You can feed in a few files, but you can't possibly feed in an entire codebase.
+
+A bunch of people are now focused on solving the memory problem for agents, but for coding specifically, memory can't solve any of it.
+
+The coding agents on the market today are roughly at the level of this kind of person:
+
+Hand them a well-defined, clean, simple, hard problem, and they can reason step by step to give you a beautifully polished solution;
+
+Hand them a gigantic 200,000-line project, and they have no idea where to even start;
+
+Then the authors of coding agents throw all sorts of RAG methods at it to feed the model a pile of assorted fragments, trying to hallucinate an answer directly through few-shot — and the result is guaranteed to be wrong (e.g., cursor, windsurf).
+
+Meanwhile, other coding agent authors try to guide gpt-4o step by step through design-driven or test-driven development workflows, burning massive resources to ensure that the information given to gpt-4o at each step is sufficient, waiting for it to take the next action — adding files, editing files, or running, compiling, and testing in the terminal (e.g., devin).
+
+The even more troublesome problem is that in reality most people also have to deal with AWS, with databases, with all kinds of private keys and permissions, with all kinds of containers — in essence, dealing with different environments and different people.
+
+And this non-coding work either has to be handed to a human proxy who guides a human to intervene at the right moments (very complex, and requires constant supervision), or you start handing over all your passwords, accounts, and permissions to it and let it decide when to act (very dangerous).
+
+In short, here's the point I keep repeating:
+
+LLMs and current Agent technology can replace a lot of TCS (theoretical computer science) PhDs,
+
+but they cannot replace programmers whose business and work are even slightly more complex — including PhDs who design complex systems (including mlsys).
+
+This is also why I've been bullish on moonshot from the very beginning. In fact, the ceiling imposed by context window size on work like coding or legal work...
+
+If you believe in scaling laws, you should believe not only in multi-agent and parallel task scheduling, but also that the context window problem will gradually be solved.
+
+If the context window problem isn't solved, or if you insist that fine-tuning matters more than context window — then a lot of problems will be completely stuck, becoming the real bottleneck for this wave of AI, LLMs, and vertical AI agents.
+
+<sub>This article is reposted from [lidangzzz](https://x.com/lidangzzz)</sub>
+
+
+## Li Dang's core arguments
+
+To distill it briefly:
+
+- **Theoretical ability ≠ engineering ability**: an o3-level model can be a TCS genius, but it's lost in front of a real 200,000-line project — because engineering is dirty work, not problem solving.
+- **An architect is not a mathematician**: a genuinely qualified architect is the one with the dirtiest hands and the most debugging, not the one drawing boxes on a whiteboard.
+- **Context window is the fatal weak point**: the model can't hold the whole project in mind, and fragmented information stitched together by RAG is just another form of hallucination.
+- **It can replace theoretical PhDs, but not programmers**: business logic, environment configuration, team collaboration — these are the real programming.
+
+
+## Some of my own thoughts
+
+On the big picture I agree with Li Dang, but there are a few points I want to expand on:
+
+**"Solving problems" and "getting work done" really are two different species.** Ask o3 to grind hard LeetCode problems and it may well beat 99% of people. But ask it to take over a Spring Boot project that's been running for three years, and it can't even get moving just from figuring out which endpoints are still in use and which are legacy baggage. Because this isn't an intelligence problem — it's an information-volume problem.
+
+**Context window really is the crux — but it may not be the only one.** Even if the context window one day grows to infinity, will the model be able to be a programmer? I'm skeptical. Because programming isn't just "reading the code" — there's a huge trial-and-error loop: change a line, run it, read the error, change it again. That kind of real-time interaction with the environment can't be handled by text context alone.
+
+**The real value of AI writing code is eliminating repetitive labor.** Generating CRUD, writing unit tests, adding doc comments, doing format conversions — handing these to AI is genuinely great. But decisions like "should this endpoint be idempotent?" or "should this field go in Redis or the database?" — those need business judgment, and for now they still depend on a human.
+
+**The safety problem is seriously underestimated.** The post mentions handing keys and permissions to AI — that's not "very dangerous," that's "something will definitely go wrong." I've seen far too many cases of `.env` files being committed to public repos, let alone letting a hallucination-prone model operate on production.
+
+To borrow a friend's line: **"Technology can be outsourced; judgment, responsibility, and innovation always belong to humans."** That fits the AI programming context perfectly.
+
+~~(To be blunt: today's coding agents are like a fresh grad who's solved 3,000 LeetCode problems — jaw-dropping in the interview, then mentally collapsing on day one when faced with a legacy code swamp.)~~
+
+
+## Thinking one level deeper
+
+### Strong reasoning doesn't mean strong engineering
+
+This is actually quite counterintuitive. The AI benchmarks we encounter daily — math competitions, coding problems, logical reasoning — all test a kind of "clean" intelligence. The problem is clearly defined, the boundaries are sharp, and the answer is verifiable.
+
+Engineering is not like that. In the engineering world, requirements are vague ("add a button to this page, though I haven't figured out what button exactly"), code has a history ("why is this function written like this? Because there was a bug workaround three years ago"), and environments are fragile ("it runs fine locally, but the moment you deploy it, it dies").
+
+So I've always felt that using LeetCode and math competitions to measure an AI's "programming ability" is misleading. Real programming ability is, to a large extent, **information management ability** — can you hold business logic, tech stack constraints, team conventions, and historical decisions in your head all at once?
+
+### Context Window: necessary, but not sufficient
+
+Li Dang calls the context window the "fatal weak point," and I largely agree with that judgment. But I want to add one thing: **even if the context window expanded to the million-token level, the model would still need to learn "selective attention."**
+
+Imagine you're a newly hired programmer and your lead tosses you a million-line monorepo and says, "just look through the code and get familiar with it." You wouldn't actually read from line one to the last line — you'd look at the directory structure first, then find the entry files, then trace the call chain.
+
+That ability to "know what to look at and what to ignore" matters more than raw "how much you can see." Current RAG approaches essentially use retrieval to simulate this process, but retrieval quality depends on query quality, and query quality in turn depends on understanding of the overall architecture — which makes it a chicken-and-egg problem.
+
+### The overlooked interaction loop
+
+The post mentions Devin's step-by-step mode, and I think that's actually one of the most promising directions right now. But the problem is that a real development loop is far more complex than "read code → edit code → run tests":
+
+- You need to spin up a complete local dev environment (Docker, databases, message queues...)
+- You need to click through the browser to verify frontend interactions
+- You need to read the warnings in the logs that tests never cover
+- You need to confirm with the PM, "how should we handle this edge case?"
+
+None of these can be solved at the text level. What AI needs isn't just a bigger context — it also needs richer **perception channels**: the ability to see the screen, operate a terminal, understand HTTP responses. In a sense, that's harder than expanding the context window.
+
+### On the granularity of "replacement"
+
+Instead of debating "can AI replace programmers," it's better to ask a more precise question: **which parts of a programmer's job can AI replace?**
+
+My personal sense is that roughly 30–40% of everyday coding work can already be effectively done with AI's help — code completion, boilerplate generation, simple bug fixes, documentation, regex writing. These are all "clearly defined, clearly verifiable" tasks.
+
+But the remaining 60–70% — system design, performance tuning, incident debugging, aligning on requirements, choosing a tech stack — these require **judgment that crosses code boundaries**, and I don't see them being replaced anytime soon.
+
+So rather than worrying about "will AI take my job," it's better to think about how to save that 30–40% of time and put it into the things that genuinely need human judgment.
+
+### Final thoughts
+
+This post was written in early 2025, when AI programming tools were still in the "usable but not great" stage. Maybe a year later, looking back, some judgments will have dated and others will have been confirmed. But one thing I'm fairly sure about: **programming is never just about writing code — it's the process of building order out of a messy real world.** And at that, for now, humans still beat machines.
+
+---
+
+<sub>Last updated: 2026/2/9</sub>

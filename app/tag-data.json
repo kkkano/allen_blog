@@ -34,8 +34,6 @@
   "adapter": 1,
   "pytorch": 2,
   "huggingface": 1,
-  "github": 1,
-  "guide": 1,
   "clustering": 1,
   "image-processing": 1,
   "k-means": 1,

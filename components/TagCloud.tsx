@@ -1,9 +1,17 @@
 import Link from './Link'
 import type { CSSProperties } from 'react'
 import type { rankedTags } from 'lib/tags'
+import { getMessages, type Locale } from '@/lib/i18n'
 
-export default function TagCloud({ tags }: { tags: typeof rankedTags }) {
-  if (!tags.length) return <p>暂无标签</p>
+export default function TagCloud({
+  tags,
+  locale = 'zh',
+}: {
+  tags: typeof rankedTags
+  locale?: Locale
+}) {
+  const t = getMessages(locale)
+  if (!tags.length) return <p>{t.noTags}</p>
   return (
     <div className="cloud">
       {tags.map(({ label, key, count }) => (

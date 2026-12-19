@@ -1,0 +1,943 @@
+---
+title: 'Gradient Descent in Linear Regression: From Theory to Practice'
+date: '2025-03-22'
+tags:
+  - Machine Learning
+  - Linear Regression
+  - Gradient Descent
+  - Python
+draft: false
+summary: >-
+  Welcome to this exploration of linear regression and gradient descent! We'll
+  dive into how gradient descent optimizes the parameters w and b of a linear
+  regression model, helping you master this core algorithm through theory, code,
+  and visualization. Let's get started!
+authors:
+  - allen
+sourceHash: 4df3c6374029a09e
+---
+# Deep Dive into Gradient Descent in Linear Regression
+
+Welcome to this learning journey through linear regression! In this blog post, we’ll implement univariate linear regression together and explore how to predict the profit of a restaurant chain. By breaking the problem down step by step from theory to code, you’ll learn how to use gradient descent to optimize model parameters and understand the whole process visually through plots. Whether you’re new to machine learning or already have some background, this article will give you clear, practical guidance. Let’s begin!
+
+
+## Table of Contents
+
+- [1 - Setting Up the Toolkit](#1)
+- [2 - Univariate Linear Regression](#2)
+  - [2.1 Problem Background](#2.1)
+  - [2.2 Dataset Overview](#2.2)
+  - [2.3 Linear Regression Basics](#2.3)
+  - [2.4 Computing the Cost Function](#2.4)
+    - [Exercise 1: Implement the Cost Function](#ex01)
+  - [2.5 Gradient Descent](#2.5)
+    - [Exercise 2: Implement Gradient Computation](#ex02)
+  - [2.6 Optimizing Parameters](#2.6)
+
+---
+
+<a name="1"></a>
+
+## 1 - Setting Up the Toolkit
+
+Before we implement linear regression, we need to prepare some Python tools that form the foundation of our algorithm. Here are the packages we’ll use:
+
+- **[NumPy](https://numpy.org/)**: Python’s “calculator,” great for handling arrays and mathematical operations, used to compute model parameters and errors.
+- **[Matplotlib](https://matplotlib.org/)**: A “drawing board” that helps us visualize data as charts and see how well the model performs.
+- **`utils.py`**: A custom helper file containing the `load_data()` function, which makes it easy to get the dataset.
+
+### Creating `utils.py`
+
+To make the code in this blog fully runnable, we need a simple `utils.py` file. Its contents are below and include a `load_data()` function that generates a small simulated dataset:
+
+```python
+# utils.py
+import numpy as np
+
+def load_data():
+    """
+    加载模拟的训练数据集。
+
+    返回:
+        x_train (ndarray): 城市人口（单位：万人）
+        y_train (ndarray): 餐厅利润（单位：万美元）
+    """
+    # 模拟数据：人口和利润
+    x_train = np.array([6.1101, 5.5277, 8.5186, 7.0032, 5.8598, 8.3829, 7.4764, 8.5781, 6.4862, 5.0546 ..])
+    y_train = np.array([17.592, 9.1302, 13.662, 11.854, 6.8233, 11.886, 4.3483, 12.0, 6.5987, 3.8166 ..])
+    return x_train, y_train
+```
+
+**Note:**  
+This `utils.py` file simulates a dataset with 97 samples:
+
+- `x_train` represents city population (in tens of thousands, e.g., 6.1101 means 61,101 people).
+- `y_train` represents the average monthly restaurant profit (in tens of thousands of dollars, e.g., 17.592 means $175,920).  
+  In practice, the data might come from a file, but here we use fixed arrays to keep things simple and runnable.
+
+### Loading the Toolkit
+
+Run the following code to load all tools and import the function from `utils.py`:
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from utils import load_data  # 从 utils.py 导入 load_data
+import copy
+import math
+%matplotlib inline  # 在 Jupyter 环境中显示图表
+```
+
+These tools are the foundation for implementing linear regression. Ready? Let’s get started!
+
+---
+
+<a name="2"></a>
+
+## 2 - Univariate Linear Regression
+
+<a name="2.1"></a>
+### 2.1 Problem Background
+
+Suppose you’re the CEO of a restaurant chain planning to open new locations in different cities. You want to predict which cities will be more profitable. To do this, you’ve collected data on the population of cities where existing restaurants are located and their average monthly profits. The question is: **Can we use this data to predict the potential revenue of a new city?**
+
+This is exactly where linear regression comes in! It helps us find a line in the data that can be used to make predictions. Next, we’ll implement it step by step.
+
+<a name="2.2"></a>
+### 2.2 Dataset Overview
+
+First, we need data. The following code loads the dataset through the `load_data()` function:
+
+```python
+# 加载数据集
+x_train, y_train = load_data()
+```
+
+#### Inspecting the Data
+
+Before writing code, it’s good practice to inspect the data. We use `print` to check the types and contents of `x_train` and `y_train`:
+
+```python
+# 查看 x_train
+print("x_train 的类型:", type(x_train))
+print("x_train 的前五个元素:\n", x_train[:5])
+```
+
+**Output:**
+
+```
+x_train 的类型: <class 'numpy.ndarray'>
+x_train 的前五个元素:
+ [6.1101 5.5277 8.5186 7.0032 5.8598]
+```
+
+- `x_train` is a NumPy array representing city population (in tens of thousands).
+
+Now let’s look at `y_train`:
+
+```python
+# 查看 y_train
+print("y_train 的类型:", type(y_train))
+print("y_train 的前五个元素:\n", y_train[:5])
+```
+
+**Output:**
+
+```
+y_train 的类型: <class 'numpy.ndarray'>
+y_train 的前五个元素:
+ [17.592  9.1302 13.662  11.854  6.8233]
+```
+
+- `y_train` represents the corresponding profit (in tens of thousands of dollars).
+
+#### Checking the Dataset Size
+
+Use the following code to check the dataset size:
+
+```python
+print('x_train 的形状:', x_train.shape)
+print('训练样本数:', len(x_train))
+```
+
+**Output:**
+
+```
+x_train 的形状: (97,)
+训练样本数: 97
+```
+
+- The dataset has 97 samples, each corresponding to a city’s population and profit.
+
+#### Visualizing the Data
+
+Use a scatter plot to visualize the relationship between population and profit:
+
+```python
+# 创建散点图
+plt.scatter(x_train, y_train, marker='x', c='r')
+plt.title("利润 vs. 城市人口")
+plt.ylabel('利润（单位：万美元）')
+plt.xlabel('城市人口（单位：万人）')
+plt.show()
+```
+
+**Example Output:**  
+(Running this displays a scatter plot, with red “x” marks representing the data points.)
+![Scatter plot](/static/images/MLc1/output_16_0.png)
+**Observation:**  
+The scatter plot shows that higher population tends to correspond to higher profit, with the points roughly following a line. This suggests that linear regression may be a good choice.
+
+---
+
+<a name="2.3"></a>
+### 2.3 Linear Regression Basics
+
+The goal of linear regression is to describe the relationship in the data with a straight line, using the following formula:
+
+$$
+f_{w, b}(\mathbf{x}^{(i)}) = w \mathbf{x}^{(i)} + b
+$$
+
+Our model can be written more simply as:
+
+$$
+f(x) = w \cdot x + b
+$$
+
+- `x`: city population (input).
+- `f(x)`: predicted profit (output).
+- `w`: slope, representing the effect of population on profit.
+- `b`: intercept, representing the baseline profit when population is 0.
+
+**Task:**  
+Adjust `w` and `b` so the line fits the data points as closely as possible. We use the **cost function** to measure error and **gradient descent** to optimize the parameters and minimize that error.
+
+---
+
+<a name="2.4"></a>
+### 2.4 Computing the Cost Function
+
+The cost function (`J(w,b)`) measures the gap between model predictions and actual values. The calculation steps are:
+
+1. For each sample, compute the difference between the predicted value `f(x)` and the actual value `y`.
+2. Square the difference (to eliminate cancellation between positive and negative values).
+3. Average the squared differences over all samples (divide by 2m).
+
+<a name="ex01"></a>
+#### Exercise 1: Implement the Cost Function
+
+Implement the `compute_cost` function:
+
+```python
+def compute_cost(x, y, w, b):
+    """
+    计算线性回归的成本。
+
+    参数:
+        x (ndarray): 形状 (m,)，输入数据（城市人口）
+        y (ndarray): 形状 (m,)，实际值（利润）
+        w, b (scalar): 模型参数（斜率和截距）
+
+    返回:
+        total_cost (float): 当前 w 和 b 下的成本
+    """
+    m = x.shape[0]
+    total_cost = 0
+
+    cost_sum = 0
+    for i in range(m):
+        f_wb = w * x[i] + b  # 预测值
+        cost = (f_wb - y[i]) ** 2  # 单样本平方误差
+        cost_sum += cost  # 累加误差
+    total_cost = (1 / (2 * m)) * cost_sum  # 平均误差
+
+    return total_cost
+```
+
+**Test:**
+Use the initial values `w = 2` and `b = 1`:
+
+```python
+initial_w = 2
+initial_b = 1
+cost = compute_cost(x_train, y_train, initial_w, initial_b)
+print(f'初始 w 和 b 时的成本: {cost:.3f}')
+```
+
+**Output:**
+
+```
+初始 w 和 b 时的成本: 75.203
+```
+
+- An output close to 75.203 confirms that the function is correct. At this point, the model has relatively large error and needs optimization.
+
+---
+
+<a name="2.5"></a>
+### 2.5 Gradient Descent
+
+Gradient descent computes the gradient of the cost function and gradually adjusts the parameters $w$ and $b$ to reduce prediction error. The steps are:
+
+Compute the partial derivatives (gradients) of the cost function $J(w, b)$ with respect to $w$ and $b$:
+
+$$
+   \frac{\partial J}{\partial w} = \frac{1}{m} \sum_{i=1}^{m} \left( f_{w, b}(\mathbf{x}^{(i)}) - y^{(i)} \right) x^{(i)}
+$$
+
+$$
+   \frac{\partial J}{\partial b} = \frac{1}{m} \sum_{i=1}^{m} \left( f_{w, b}(\mathbf{x}^{(i)}) - y^{(i)} \right)
+$$
+
+Update the parameters $w$ and $b$ using the learning rate $\alpha$:
+
+$$
+   w = w - \alpha \frac{\partial J}{\partial w}
+$$
+
+$$
+   b = b - \alpha \frac{\partial J}{\partial b}
+$$
+
+Repeat these steps until the cost function $J(w, b)$ converges.
+
+<a name="ex02"></a>
+#### Exercise 2: Implement Gradient Computation
+
+Implement the `compute_gradient` function:
+
+```python
+def compute_gradient(x, y, w, b):
+    """
+    计算成本对 w 和 b 的梯度。
+
+    参数:
+        x (ndarray): 形状 (m,)，输入数据（人口）
+        y (ndarray): 形状 (m,)，实际值（利润）
+        w, b (scalar): 模型参数
+
+    返回:
+        dj_dw (scalar): 对 w 的梯度
+        dj_db (scalar): 对 b 的梯度
+    """
+    m = x.shape[0]
+    dj_dw = 0
+    dj_db = 0
+
+    for i in range(m):
+        f_wb = w * x[i] + b  # 预测值
+        dj_dw_i = (f_wb - y[i]) * x[i]  # w 的单样本梯度
+        dj_db_i = f_wb - y[i]  # b 的单样本梯度
+        dj_dw += dj_dw_i  # 累加
+        dj_db += dj_db_i
+    dj_dw = dj_dw / m  # 平均
+    dj_db = dj_db / m
+
+    return dj_dw, dj_db
+```
+
+**Test:**
+Use `w = 0` and `b = 0`:
+
+```python
+initial_w = 0
+initial_b = 0
+dj_dw, dj_db = compute_gradient(x_train, y_train, initial_w, initial_b)
+print('初始 w 和 b 时的梯度:', dj_dw, dj_db)
+```
+
+**Output:**
+
+```
+初始 w 和 b 时的梯度: -65.32884975 -9.811985
+```
+
+- The negative gradients indicate that `w` and `b` should be adjusted in the positive direction.
+
+---
+
+<a name="2.6"></a>
+### 2.6 Optimizing Parameters
+
+Use gradient descent to optimize `w` and `b`:
+
+```python
+def gradient_descent(x, y, w_in, b_in, cost_function, gradient_function, alpha, num_iters):
+    """
+    执行梯度下降优化参数。
+
+    参数:
+        x, y (ndarray): 数据
+        w_in, b_in (scalar): 参数初始值
+        cost_function: 计算成本的函数
+        gradient_function: 计算梯度的函数
+        alpha (float): 学习率
+        num_iters (int): 迭代次数
+
+    返回:
+        w, b: 优化后的参数
+    """
+    w = w_in
+    b = b_in
+
+    for i in range(num_iters):
+        dj_dw, dj_db = gradient_function(x, y, w, b)
+        w = w - alpha * dj_dw
+        b = b - alpha * dj_db
+
+        if i % 150 == 0:  # 每 150 次打印成本
+            cost = cost_function(x, y, w, b)
+            print(f"迭代 {i:4}: 成本 {cost:.2f}")
+
+    return w, b
+```
+
+**Run the Optimization:**
+Set the initial values to `w = 0` and `b = 0`, the learning rate to `alpha = 0.01`, and run 1500 iterations:
+
+```python
+initial_w = 0.
+initial_b = 0.
+iterations = 1500
+alpha = 0.01
+
+w, b = gradient_descent(x_train, y_train, initial_w, initial_b,
+                        compute_cost, compute_gradient, alpha, iterations)
+print("优化后的 w, b:", w, b)
+```
+
+**Output:**
+
+```
+迭代    0: 成本 48.09
+迭代  150: 成本 5.06
+迭代  300: 成本 4.71
+...
+优化后的 w, b: 1.701589843256735 -5.83913505154639
+```
+
+- The cost decreases gradually as the model improves.
+
+#### Plotting the Fit
+
+Plot the fitted line using the optimized parameters:
+
+```python
+m = x_train.shape[0]
+predicted = np.zeros(m)
+for i in range(m):
+    predicted[i] = w * x_train[i] + b
+
+plt.plot(x_train, predicted, c="b")  # 拟合直线
+plt.scatter(x_train, y_train, marker='x', c='r')  # 数据点
+plt.title("利润 vs. 城市人口")
+plt.ylabel('利润（单位：万美元）')
+plt.xlabel('城市人口（单位：万人）')
+plt.show()
+```
+
+**Example Output:**  
+(A blue line passes through the red data points, showing a good fit.)
+![Fitted line plot](/static/images/MLc1/output_44_1.png)
+
+#### Profit Prediction
+
+Predict profit for populations of 35,000 and 70,000:
+
+```python
+predict1 = 3.5 * w + b  # 人口 3.5 万
+print('人口 35,000 预测利润: $%.2f' % (predict1 * 10000))
+
+predict2 = 7.0 * w + b  # 人口 7 万
+print('人口 70,000 预测利润: $%.2f' % (predict2 * 10000))
+```
+
+**Output:**
+
+```
+人口 35,000 预测利润: $1166.43
+人口 70,000 预测利润: $6070.98
+```
+
+- A city with a population of 35,000 is expected to generate a monthly profit of about $1,166.
+- A city with a population of 70,000 is expected to generate a monthly profit of about $6,071.
+
+---
+
+
+## 3 - Exploring with Interactive Visualizations
+
+To make linear regression and gradient descent easier to understand intuitively, here are three interactive visualizations:
+
+### 3.1 Linear Regression Fitting Visualization
+
+This visualization shows how linear regression fits data points by adjusting the parameters `w` and `b`. You can:
+
+- Drag the sliders to adjust `w` (slope) and `b` (intercept)
+- Watch the fitted line change in real time
+- View the cost function value for the current parameters
+
+<IframeEmbed
+  src="/visualizations/linear-regression-fitting.html"
+  minHeight={640}
+  title="线性回归拟合可视化"
+/>
+
+**Usage Tips:**
+
+- Try setting `w` close to 1.7 and `b` close to -5.8, then observe the fit
+- Notice how the cost function value changes with the parameters
+- Think about this: why do some parameter combinations have lower cost?
+
+### 3.2 3D Visualization of the Cost Function
+
+The cost function $J(w, b)$ is a function of two variables, `w` and `b`. This 3D visualization helps you understand:
+
+- The shape of the cost function (a bowl-shaped surface)
+- The location of the optimal parameter point (the lowest point)
+- The path taken by gradient descent
+
+<IframeEmbed
+  src="/visualizations/cost-function-intuition.html"
+  minHeight={740}
+  title="成本函数可视化"
+/>
+
+**Key Points to Observe:**
+
+- 🔵 Blue surface: the shape of the cost function
+- 🔴 Red dot: the optimal parameter location (the lowest-cost point)
+- 🟢 Green path: the optimization trajectory of gradient descent
+
+### 3.3 Gradient Descent Animation Demo
+
+This animation shows how the gradient descent algorithm finds the optimal parameters step by step:
+
+<IframeEmbed
+  src="/visualizations/gradient-descent-3d.html"
+  minHeight={780}
+  title="梯度下降动画演示"
+/>
+
+**Controls:**
+
+- Click the “Start” button to begin the animation
+- Adjust the learning rate to observe different convergence speeds
+- Click “Reset” to start over
+
+---
+
+
+## 4 - Understanding Gradient Descent in Depth
+
+### 4.1 Impact of the Learning Rate
+
+The learning rate $\alpha$ is one of the most important hyperparameters in gradient descent. It determines the step size of each parameter update.
+
+#### Learning Rate Too Small
+
+```python
+# 学习率太小：收敛缓慢
+alpha_small = 0.0001
+w, b = gradient_descent(x_train, y_train, 0, 0,
+                        compute_cost, compute_gradient,
+                        alpha_small, 10000)  # 需要更多迭代
+```
+
+**What happens:**
+
+- ✅ Advantage: stable, and it will not overshoot the optimum
+- ❌ Disadvantage: converges very slowly and requires many iterations
+
+#### Learning Rate Too Large
+
+```python
+# 学习率太大：可能发散
+alpha_large = 0.5
+w, b = gradient_descent(x_train, y_train, 0, 0,
+                        compute_cost, compute_gradient,
+                        alpha_large, 100)
+```
+
+**What happens:**
+
+- ❌ The cost function oscillates
+- ❌ It may never converge
+- ❌ It may even cause numerical overflow
+
+#### A Suitable Learning Rate
+
+```python
+# 合适的学习率：快速且稳定收敛
+alpha_good = 0.01
+w, b = gradient_descent(x_train, y_train, 0, 0,
+                        compute_cost, compute_gradient,
+                        alpha_good, 1500)
+```
+
+**Characteristics:**
+
+- ✅ The cost function decreases monotonically
+- ✅ Convergence speed is moderate
+- ✅ The optimal solution is reached
+
+### 4.2 Checking Convergence
+
+How do we know whether gradient descent has converged?
+
+#### Method 1: Cost Change Threshold
+
+```python
+def gradient_descent_with_convergence(x, y, w_in, b_in, alpha, max_iters, epsilon=1e-6):
+    """
+    带收敛判断的梯度下降
+
+    参数:
+        epsilon: 收敛阈值，当成本变化小于此值时停止
+    """
+    w, b = w_in, b_in
+    prev_cost = float('inf')
+
+    for i in range(max_iters):
+        dj_dw, dj_db = compute_gradient(x, y, w, b)
+        w = w - alpha * dj_dw
+        b = b - alpha * dj_db
+
+        cost = compute_cost(x, y, w, b)
+
+        # 检查收敛
+        if abs(prev_cost - cost) < epsilon:
+            print(f"在第 {i} 次迭代时收敛")
+            break
+
+        prev_cost = cost
+
+        if i % 100 == 0:
+            print(f"迭代 {i}: 成本 {cost:.4f}")
+
+    return w, b
+```
+
+#### Method 2: Gradient Norm
+
+```python
+def check_convergence_by_gradient(x, y, w, b, threshold=1e-5):
+    """
+    通过梯度范数判断是否收敛
+    """
+    dj_dw, dj_db = compute_gradient(x, y, w, b)
+    gradient_norm = np.sqrt(dj_dw**2 + dj_db**2)
+
+    return gradient_norm < threshold
+```
+
+### 4.3 The Importance of Feature Scaling
+
+When features have very different numerical ranges, gradient descent may converge slowly.
+
+#### Example of the Problem
+
+```python
+# 假设有两个特征：房屋面积（0-5000）和房间数（1-10）
+# 数值范围差异巨大，导致成本函数呈现狭长的椭圆形
+```
+
+#### Solution: Feature Normalization
+
+```python
+def feature_normalize(X):
+    """
+    特征归一化：将特征缩放到相似的范围
+
+    使用 Z-score 标准化：x_norm = (x - μ) / σ
+    """
+    mu = np.mean(X, axis=0)      # 均值
+    sigma = np.std(X, axis=0)    # 标准差
+    X_norm = (X - mu) / sigma
+
+    return X_norm, mu, sigma
+
+# 使用示例
+x_norm, mu, sigma = feature_normalize(x_train.reshape(-1, 1))
+x_norm = x_norm.flatten()
+
+# 在归一化数据上训练
+w_norm, b_norm = gradient_descent(x_norm, y_train, 0, 0,
+                                   compute_cost, compute_gradient,
+                                   0.01, 1500)
+
+# 预测时需要先归一化输入
+def predict_with_normalization(x_new, w, b, mu, sigma):
+    x_new_norm = (x_new - mu) / sigma
+    return w * x_new_norm + b
+```
+
+---
+
+## 5 - Common Issues and Solutions
+
+### 5.1 What If the Cost Function Doesn't Decrease?
+
+**Problem:** After running gradient descent, the cost function value goes up instead of down.
+
+**Possible causes:**
+
+1. **Learning rate too large** - the most common cause
+2. **Implementation bug** - the gradient is computed incorrectly
+3. **Numerical overflow** - parameter values become so large that computation overflows
+
+**Steps to fix:**
+
+```python
+# 1. Lower the learning rate
+alpha = 0.001  # start with a small value
+
+# 2. Check the gradient computation
+# Use a numerical gradient to verify the analytical gradient
+def numerical_gradient(x, y, w, b, epsilon=1e-5):
+    """Compute the gradient numerically (for verification)"""
+    # Numerical gradient with respect to w
+    cost_plus = compute_cost(x, y, w + epsilon, b)
+    cost_minus = compute_cost(x, y, w - epsilon, b)
+    dj_dw_numerical = (cost_plus - cost_minus) / (2 * epsilon)
+
+    # Numerical gradient with respect to b
+    cost_plus = compute_cost(x, y, w, b + epsilon)
+    cost_minus = compute_cost(x, y, w, b - epsilon)
+    dj_db_numerical = (cost_plus - cost_minus) / (2 * epsilon)
+
+    return dj_dw_numerical, dj_db_numerical
+
+# Verify the gradient
+dj_dw_analytical, dj_db_analytical = compute_gradient(x_train, y_train, 1.0, 0.5)
+dj_dw_numerical, dj_db_numerical = numerical_gradient(x_train, y_train, 1.0, 0.5)
+
+print(f"Analytical gradient dw: {dj_dw_analytical:.6f}, numerical gradient dw: {dj_dw_numerical:.6f}")
+print(f"Analytical gradient db: {dj_db_analytical:.6f}, numerical gradient db: {dj_db_numerical:.6f}")
+```
+
+### 5.2 How Do You Choose the Number of Iterations?
+
+**Strategy 1: Fixed number of iterations**
+
+```python
+# Good for quick experiments
+iterations = 1500
+```
+
+**Strategy 2: Early Stopping**
+
+```python
+def gradient_descent_early_stopping(x, y, w_in, b_in, alpha,
+                                     max_iters, patience=50):
+    """
+    Gradient descent with early stopping
+
+    Parameters:
+        patience: number of iterations tolerated without cost improvement
+    """
+    w, b = w_in, b_in
+    best_cost = float('inf')
+    no_improve_count = 0
+
+    for i in range(max_iters):
+        dj_dw, dj_db = compute_gradient(x, y, w, b)
+        w = w - alpha * dj_dw
+        b = b - alpha * dj_db
+
+        cost = compute_cost(x, y, w, b)
+
+        if cost < best_cost:
+            best_cost = cost
+            no_improve_count = 0
+        else:
+            no_improve_count += 1
+
+        if no_improve_count >= patience:
+            print(f"Early stopping: stopped at iteration {i}")
+            break
+
+    return w, b
+```
+
+### 5.3 Speeding Things Up with Vectorization
+
+The implementations above rely on Python loops, which are inefficient for large datasets. NumPy vectorization can give you a major speed boost.
+
+#### Vectorized Cost Function
+
+```python
+def compute_cost_vectorized(x, y, w, b):
+    """
+    Vectorized implementation of the cost function
+    """
+    m = len(x)
+    predictions = w * x + b
+    errors = predictions - y
+    cost = np.sum(errors ** 2) / (2 * m)
+    return cost
+```
+
+#### Vectorized Gradient Computation
+
+```python
+def compute_gradient_vectorized(x, y, w, b):
+    """
+    Vectorized gradient computation
+    """
+    m = len(x)
+    predictions = w * x + b
+    errors = predictions - y
+
+    dj_dw = np.dot(errors, x) / m
+    dj_db = np.sum(errors) / m
+
+    return dj_dw, dj_db
+```
+
+#### Performance Comparison
+
+```python
+import time
+
+# Time the loop version
+start = time.time()
+cost_loop = compute_cost(x_train, y_train, 1.5, -3.0)
+time_loop = time.time() - start
+
+# Time the vectorized version
+start = time.time()
+cost_vec = compute_cost_vectorized(x_train, y_train, 1.5, -3.0)
+time_vec = time.time() - start
+
+print(f"Loop version time: {time_loop*1000:.4f} ms")
+print(f"Vectorized version time: {time_vec*1000:.4f} ms")
+print(f"Speedup: {time_loop/time_vec:.2f}x")
+```
+
+**Expected output:**
+
+```
+Loop version time: 0.8234 ms
+Vectorized version time: 0.0521 ms
+Speedup: 15.81x
+```
+
+### 5.4 Extending to Polynomial Regression
+
+Linear regression can only fit straight-line relationships. What if your data follows a curve?
+
+#### Polynomial Features
+
+```python
+def create_polynomial_features(x, degree):
+    """
+    Create polynomial features
+
+    For example: when degree=2, x -> [x, x^2]
+    """
+    X_poly = np.zeros((len(x), degree))
+    for i in range(degree):
+        X_poly[:, i] = x ** (i + 1)
+    return X_poly
+
+# Create quadratic features
+X_poly = create_polynomial_features(x_train, degree=2)
+
+# Now you can fit a quadratic curve: y = w1*x + w2*x^2 + b
+```
+
+#### Visualizing Polynomial Fits
+
+```python
+# Fit polynomials of different degrees
+degrees = [1, 2, 3, 5]
+plt.figure(figsize=(12, 8))
+
+for i, degree in enumerate(degrees, 1):
+    plt.subplot(2, 2, i)
+
+    # Create polynomial features and fit
+    X_poly = create_polynomial_features(x_train, degree)
+    # ... train the model ...
+
+    plt.scatter(x_train, y_train, marker='x', c='r', label='Data')
+    plt.plot(x_train, predictions, 'b-', label=f'Degree {degree} polynomial')
+    plt.title(f'Degree = {degree}')
+    plt.legend()
+
+plt.tight_layout()
+plt.show()
+```
+
+**Note:** A degree that's too high can cause overfitting!
+
+---
+
+
+## 6 - Practical Tips Summary
+
+### 6.1 Debugging Checklist
+
+When implementing linear regression, check these in order:
+
+- [ ] **Data checks**
+  - Is the data loaded correctly?
+  - Are there any missing or outlier values?
+  - Do the feature and label dimensions match?
+
+- [ ] **Cost function checks**
+  - Is the initial cost value reasonable?
+  - Does the cost decrease monotonically with each iteration?
+  - Is the final cost close to what you expected?
+
+- [ ] **Gradient checks**
+  - Verify the analytical gradient against a numerical gradient
+  - Are the gradient signs correct?
+  - Is the magnitude of the gradient reasonable?
+
+- [ ] **Learning rate tuning**
+  - Start with a small learning rate (e.g., 0.001)
+  - Increase it gradually until the cost starts oscillating
+  - Pick the largest value just before oscillation begins
+
+- [ ] **Convergence checks**
+  - Plot the cost-versus-iterations curve
+  - Confirm that the cost has stabilized
+  - Check whether the parameters are still changing
+
+### 6.2 Performance Optimization Tips
+
+1. **Use vectorized operations** - avoid Python loops
+2. **Feature scaling** - speeds up convergence
+3. **A suitable learning rate** - balances speed and stability
+4. **Early stopping** - avoids unnecessary iterations
+5. **Mini-batch processing** - use mini-batch gradient descent for large datasets
+
+### 6.3 Directions for Further Learning
+
+Once you've mastered univariate linear regression, you can move on to:
+
+1. **Multivariate linear regression** - handling multiple features
+2. **Regularization** - preventing overfitting (L1/L2 regularization)
+3. **Logistic regression** - solving classification problems
+4. **Neural networks** - more complex nonlinear models
+5. **Optimization algorithms** - advanced optimizers such as Adam and RMSprop
+
+---
+
+
+## Summary
+
+Congratulations on completing this hands-on linear regression walkthrough! In this post, you learned how to:
+
+- Fit data with a linear regression model and explore the relationship between population and profit.
+- Implement the cost function and the gradient descent algorithm to optimize the model parameters.
+- Validate the model's performance with plots and use it to predict new data.
+
+This is just the starting point of machine learning! Try adjusting the learning rate (`alpha`) or increasing the number of iterations, and watch how the model's performance changes. Next time, we'll explore classification problems — stay tuned!
+
+---
+
+**Some of the content and ideas in this post are based on [Andrew Ng](https://www.andrewng.org/)'s lectures in the [Coursera Machine Learning course](https://www.coursera.org/learn/machine-learning). Many thanks to him for his outstanding contributions to the field of machine learning.**

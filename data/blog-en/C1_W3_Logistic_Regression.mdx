@@ -1,0 +1,1150 @@
+---
+title: 'Logistic Regression: From Theory to Practice'
+date: '2025-03-25'
+tags:
+  - Machine Learning
+  - Logistic Regression
+  - Python
+draft: false
+summary: >-
+  Welcome to this journey into logistic regression! We'll build a logistic
+  regression model from scratch to predict student admissions and chip quality.
+  Combining theory, Python code, and visualizations, you'll easily master this
+  core algorithm.
+authors:
+  - Allen
+sourceHash: e34a277791abd3b5
+---
+Welcome to this journey into logistic regression! Whether you're new to machine learning or looking to solidify your understanding, this blog will guide you through building a logistic regression model from scratch. Using practical problems like predicting student admissions and chip quality, we'll combine theory, Python code, and visualizations to make learning both fun and practical. Let's get started!
+
+
+## What You'll Learn
+
+- How logistic regression works for binary classification.
+- Implement core functions such as the Sigmoid function, cost function, and gradient descent.
+- Data visualization and decision boundaries.
+- Handling complex datasets with regularization.
+
+
+## Table of Contents
+
+- [1 - Setting Up the Toolkit](#1)
+- [2 - Logistic Regression Basics](#2)
+  - [2.1 Problem Background](#2.1)
+  - [2.2 Data Exploration](#2.2)
+  - [2.3 The Sigmoid Function](#2.3)
+  - [2.4 Cost Function](#2.4)
+  - [2.5 Gradient Descent](#2.5)
+  - [2.6 Train the Model](#2.6)
+  - [2.7 Visualizing the Decision Boundary](#2.7)
+  - [2.8 Evaluate the Model](#2.8)
+- [3 - Regularized Logistic Regression](#3)
+  - [3.1 A New Problem](#3.1)
+  - [3.2 Data Insights](#3.2)
+  - [3.3 Feature Mapping](#3.3)
+  - [3.4 Regularized Cost Function](#3.4)
+  - [3.5 Regularized Gradient](#3.5)
+  - [3.6 Training with Regularization](#3.6)
+  - [3.7 Visualizing the Complex Boundary](#3.7)
+  - [3.8 Evaluate the Regularized Model](#3.8)
+- [Wrap-Up](#wrap-up)
+
+<a name="1"></a>
+
+## 1 - Setting Up the Toolkit
+
+Before we begin, we need a few Python packages to help us process data, perform computations, and visualize results. Here's what you'll need:
+
+- **[NumPy](https://numpy.org/)**: For fast array operations.
+- **[Matplotlib](https://matplotlib.org/)**: For plotting data and results.
+- **`utils.py`**: A helper file containing functions such as `load_data()` and `plot_data()`.
+
+Run the following code to set things up:
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from utils import *
+import copy
+import math
+%matplotlib inline
+```
+
+With these tools ready, we can start exploring logistic regression!
+
+---
+
+<a name="2"></a>
+
+## 2 - Logistic Regression Basics
+
+Let's start with a classic problem and build a logistic regression model step by step.
+
+<a name="2.1"></a>
+### 2.1 Problem Background
+
+Suppose you're a university administrator who wants to predict whether applicants will be admitted based on their scores on two exams. You have historical data: exam scores and admission outcomes (1 for admitted, 0 for not admitted). Our goal is to create a model that estimates the probability of admission.
+
+<a name="2.2"></a>
+### 2.2 Data Exploration
+
+First, load the dataset:
+
+```python
+X_train, y_train = load_data("data/ex2data1.txt")
+```
+
+#### Inspect the Data
+
+Let's see what the data looks like:
+
+```python
+print("X_train的前五行:\n", X_train[:5])
+print("y_train的前五个值:\n", y_train[:5])
+```
+
+**Output:**
+
+```
+X_train的前五行:
+ [[34.62365962 78.02469282]
+ [30.28671077 43.89499752]
+ [35.84740877 72.90219803]
+ [60.18259939 86.3085521]
+ [79.03273605 75.34437644]]
+y_train的前五个值:
+ [0. 0. 0. 1. 1.]
+```
+
+- `X_train`: A (100, 2) array containing exam scores.
+- `y_train`: A (100,) array containing admission labels.
+
+#### Visualize the Data
+
+A scatter plot can help us understand the data:
+
+```python
+plot_data(X_train, y_train, pos_label="录取", neg_label="未录取")
+plt.ylabel('考试2成绩')
+plt.xlabel('考试1成绩')
+plt.legend(loc="upper right")
+plt.show()
+```
+
+![Scatter plot](/static/images/MLc1/output_13_0.png)
+
+Admitted students (1) tend to have higher scores, while non-admitted students (0) are concentrated in the lower region. Our model will draw a line—or boundary—to separate these groups.
+
+<a name="2.3"></a>
+### 2.3 The Sigmoid Function
+
+Logistic regression uses the Sigmoid function to map predictions to values between 0 and 1:
+
+$$g(z) = \frac{1}{1 + e^{-z}}$$
+
+Here, `z = w * x + b`, where `w` is the weight vector and `b` is the bias. Let's write it:
+
+```python
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+```
+
+Test it:
+
+```python
+print("sigmoid(0) =", sigmoid(0))
+print("sigmoid([-1, 0, 1, 2]) =", sigmoid(np.array([-1, 0, 1, 2])))
+```
+
+**Output:**
+
+```
+sigmoid(0) = 0.5
+sigmoid([-1, 0, 1, 2]) = [0.26894142 0.5        0.73105858 0.88079708]
+```
+
+The Sigmoid function maps any real number to (0, 1)—perfect for representing probabilities!
+
+<a name="2.4"></a>
+### 2.4 Cost Function
+
+To train the model, we need a cost function to measure prediction error:
+
+$$
+J(w, b) = - \frac{1}{m} \sum_{i=1}^{m} \left[ y^{(i)} \log(f(x^{(i)})) + (1 - y^{(i)}) \log(1 - f(x^{(i)})) \right]
+$$
+
+where
+`f(x^(i)) = sigmoid(w * x^(i) + b)`. Implement it:
+
+```python
+def compute_cost(X, y, w, b):
+    m = X.shape[0]
+    cost = 0.0
+    for i in range(m):
+        z = np.dot(X[i], w) + b
+        f_wb = sigmoid(z)
+        cost += -y[i] * np.log(f_wb) - (1 - y[i]) * np.log(1 - f_wb)
+    return cost / m
+```
+
+Test with initial parameters:
+
+```python
+initial_w = np.zeros(2)
+initial_b = 0.0
+cost = compute_cost(X_train, y_train, initial_w, initial_b)
+print(f"初始成本: {cost:.3f}")
+```
+
+**Output:**
+
+```
+初始成本: 0.693
+```
+
+This gives us a starting point for optimization.
+
+<a name="2.5"></a>
+### 2.5 Gradient Descent
+
+Gradient descent reduces the cost by adjusting `w` and `b`. The gradients are:
+
+$$
+\frac{\partial J}{\partial w_j} = \frac{1}{m} \sum_{i=1}^{m} \left( f(x^{(i)}) - y^{(i)} \right) x_j^{(i)}
+$$
+
+$$
+\frac{\partial J}{\partial b} = \frac{1}{m} \sum_{i=1}^{m} \left( f(x^{(i)}) - y^{(i)} \right)
+$$
+
+Implementation:
+
+```python
+def compute_gradient(X, y, w, b):
+    m, n = X.shape
+    dj_dw = np.zeros(n)
+    dj_db = 0.0
+    for i in range(m):
+        z = np.dot(X[i], w) + b
+        f_wb = sigmoid(z)
+        err = f_wb - y[i]
+        dj_db += err
+        dj_dw += err * X[i]
+    dj_dw /= m
+    dj_db /= m
+    return dj_dw, dj_db
+```
+
+Test:
+
+```python
+dj_dw, dj_db = compute_gradient(X_train, y_train, initial_w, initial_b)
+print(f"初始梯度: w = {dj_dw}, b = {dj_db}")
+```
+
+**Output:**
+
+```
+初始梯度: w = [-12.00921659 -11.26284221], b = -0.1
+```
+
+These gradients will guide our optimization process.
+
+<a name="2.6"></a>
+### 2.6 Train the Model
+
+Here is the gradient descent algorithm:
+
+$$
+w_j = w_j - \alpha \frac{\partial J(w, b)}{\partial w_j}
+$$
+
+$$
+b = b - \alpha \frac{\partial J(w, b)}{\partial b}
+$$
+
+Implementation:
+
+```python
+def gradient_descent(X, y, w_in, b_in, cost_function, gradient_function, alpha, num_iters):
+    J_history = []
+    w = w_in
+    b = b_in
+    for i in range(num_iters):
+        dj_dw, dj_db = gradient_function(X, y, w, b)
+        w -= alpha * dj_dw
+        b -= alpha * dj_db
+        cost = cost_function(X, y, w, b)
+        J_history.append(cost)
+        if i % 1000 == 0:
+            print(f"迭代 {i:4}: 成本 {cost:8.2f}")
+    return w, b, J_history
+```
+
+Run it:
+
+```python
+np.random.seed(1)
+initial_w = 0.01 * (np.random.rand(2) - 0.5)
+initial_b = -8.0
+w, b, J_history = gradient_descent(X_train, y_train, initial_w, initial_b,
+                                   compute_cost, compute_gradient, 0.001, 10000)
+print(f"训练后的 w, b: {w}, {b}")
+```
+
+**Output:**
+
+```
+迭代    0: 成本     0.96
+迭代 1000: 成本     0.31
+...
+训练后的 w, b: [ 0.07125356 -0.06482832], -8.188577238533804
+```
+
+The cost gradually decreases, indicating that the model is learning!
+
+<a name="2.7"></a>
+### 2.7 Visualizing the Decision Boundary
+
+Visualize the decision boundary:
+
+```python
+plot_decision_boundary(w, b, X_train, y_train)
+plt.ylabel('考试2成绩')
+plt.xlabel('考试1成绩')
+plt.legend(loc="upper right")
+plt.show()
+```
+
+This line separates admitted and non-admitted students well.
+
+<a name="2.8"></a>
+### 2.8 Evaluate the Model
+
+Define the prediction function:
+
+```python
+def predict(X, w, b):
+    m = X.shape[0]
+    p = np.zeros(m)
+    for i in range(m):
+        z = np.dot(X[i], w) + b
+        f_wb = sigmoid(z)
+        p[i] = 1 if f_wb >= 0.5 else 0
+    return p
+```
+
+Compute accuracy:
+
+```python
+p = predict(X_train, w, b)
+print(f"训练准确率: {np.mean(p == y_train) * 100:.2f}%")
+```
+
+**Output:**
+
+```
+训练准确率: 92.00%
+```
+
+92% accuracy—our model performs well!
+
+---
+
+<a name="3"></a>
+
+## 3 - Regularized Logistic Regression
+
+Now let's tackle a more complex dataset where a straight line cannot effectively separate the data.
+
+<a name="3.1"></a>
+### 3.1 A New Problem
+
+Suppose you're a factory manager testing chips with two tests. You want to predict whether a chip passes quality inspection (1 for pass, 0 for fail) based on the test scores.
+
+<a name="3.2"></a>
+### 3.2 Data Insights
+
+Load the data:
+
+```python
+X_train, y_train = load_data("data/ex2data2.txt")
+```
+
+Inspect the data:
+
+```python
+print("X_train[:5]:\n", X_train[:5])
+print("y_train[:5]:\n", y_train[:5])
+```
+
+**Output:**
+
+```
+X_train[:5]:
+ [[ 0.051267  0.69956 ]
+ [-0.092742  0.68494 ]
+ [-0.21371   0.69225 ]
+ [-0.375     0.50219 ]
+ [-0.51325   0.46564 ]]
+y_train[:5]:
+ [1. 1. 1. 1. 1.]
+```
+
+Visualize:
+
+```python
+plot_data(X_train, y_train, pos_label="通过", neg_label="未通过")
+plt.ylabel('芯片测试2')
+plt.xlabel('芯片测试1')
+plt.legend(loc="upper right")
+plt.show()
+```
+
+![Scatter plot](/static/images/MLc1/output_64_0.png)
+
+The data shows a nonlinear pattern, indicating that we need a more flexible model.
+
+<a name="3.3"></a>
+### 3.3 Feature Mapping
+
+To capture the complexity, we map the features to a polynomial of degree up to 6:
+
+```python
+X_mapped = map_feature(X_train[:, 0], X_train[:, 1])
+print("原始形状:", X_train.shape)
+print("映射后形状:", X_mapped.shape)
+```
+
+**Output:**
+
+```
+原始形状: (118, 2)
+映射后形状: (118, 27)
+```
+
+We expand from 2 features to 27 features—this will help fit the data but may also lead to overfitting.
+
+<a name="3.4"></a>
+### 3.4 Regularized Cost Function
+
+Add a penalty term to prevent overfitting:
+
+$$
+J(w, b) = -\frac{1}{m} \sum_{i=1}^{m} \left[ y^{(i)} \log(f(x^{(i)})) + (1 - y^{(i)}) \log(1 - f(x^{(i)})) \right] + \frac{\lambda}{2m} \sum_{j=1}^{n} w_j^2
+$$
+
+Implement it:
+
+```python
+def compute_cost_reg(X, y, w, b, lambda_=1):
+    m = X.shape[0]
+    cost = compute_cost(X, y, w, b)
+    reg_cost = (lambda_ / (2 * m)) * np.sum(w ** 2)
+    return cost + reg_cost
+```
+
+<a name="3.5"></a>
+### 3.5 Regularized Gradient
+
+Adjust the gradient:
+
+$$
+\frac{\partial J}{\partial w_j} = \frac{1}{m} \sum_{i=1}^{m} \left( f(x^{(i)}) - y^{(i)} \right) x_j^{(i)} + \frac{\lambda}{m} w_j
+$$
+
+Implementation:
+
+```python
+def compute_gradient_reg(X, y, w, b, lambda_=1):
+    dj_dw, dj_db = compute_gradient(X, y, w, b)
+    dj_dw += (lambda_ / X.shape[0]) * w
+    return dj_dw, dj_db
+```
+
+<a name="3.6"></a>
+### 3.6 Training with Regularization
+
+Train the model:
+
+```python
+np.random.seed(1)
+initial_w = np.random.rand(X_mapped.shape[1]) - 0.5
+initial_b = 1.0
+lambda_ = 0.01
+w, b, J_history = gradient_descent(X_mapped, y_train, initial_w, initial_b,
+                                   compute_cost_reg, compute_gradient_reg, 0.01, 10000)
+```
+
+**Output:**
+
+```
+迭代    0: 成本     0.72
+迭代 1000: 成本     0.59
+...
+迭代 9999: 成本     0.45
+```
+
+The cost decreases steadily.
+
+<a name="3.7"></a>
+### 3.7 Visualizing the Complex Boundary
+
+Plot the decision boundary:
+
+```python
+plot_decision_boundary(w, b, X_mapped, y_train)
+plt.ylabel('芯片测试2')
+plt.xlabel('芯片测试1')
+plt.legend(loc="upper right")
+plt.show()
+```
+
+![Decision boundary](/static/images/MLc1/output_88_0.png)
+
+The curved boundary fits the data well!
+
+<a name="3.8"></a>
+### 3.8 Evaluate the Regularized Model
+
+Check accuracy:
+
+```python
+p = predict(X_mapped, w, b)
+print(f"训练准确率: {np.mean(p == y_train) * 100:.2f}%")
+```
+
+**Output:**
+
+```
+训练准确率: 82.20%
+```
+
+For a nonlinear problem, 82% accuracy is quite good!
+
+---
+
+
+## 4 - Interactive Visualization Exploration
+
+To understand how logistic regression works more intuitively, here are three interactive visualizations:
+
+### 4.1 Sigmoid Function Visualization
+
+The Sigmoid function is the core of logistic regression; it maps any real number to the interval (0, 1):
+
+<IframeEmbed
+  src="/visualizations/sigmoid-function.html"
+  minHeight={720}
+  title="Sigmoid函数可视化"
+/>
+
+**What to Look For:**
+
+- 📈 S-shaped curve: output values between 0 and 1
+- 🎯 Center point: when z=0, sigmoid(0)=0.5
+- 📊 Saturation region: when |z| is large, the function flattens out
+
+### 4.2 Interactive Decision Boundary Adjustment
+
+This visualization shows how adjusting parameters changes the decision boundary:
+
+<IframeEmbed
+  src="/visualizations/logistic-decision-boundary.html"
+  minHeight={760}
+  title="决策边界交互式调整"
+/>
+
+**Tips:**
+
+- Drag the sliders to adjust the weight parameters
+- Observe how the decision boundary changes
+- Check the live updates to classification accuracy
+
+### 4.3 Comparing Regularization Effects
+
+This visualization shows the impact of different regularization strengths on the model:
+
+<IframeEmbed
+  src="/visualizations/logistic-regularization.html"
+  minHeight={740}
+  title="正则化效果对比"
+/>
+
+**Comparison:**
+
+- 🔴 No regularization: may overfit
+- 🟢 Moderate regularization: balanced fit
+- 🔵 Over-regularization: underfits
+
+---
+
+
+## 5 - Deep Dive into Logistic Regression
+
+### 5.1 Why Use the Sigmoid Function?
+
+Logistic regression needs to output probability values (between 0 and 1), and the Sigmoid function fits this requirement perfectly.
+
+#### Mathematical Properties of the Sigmoid
+
+```python
+def sigmoid(z):
+    """
+    Sigmoid函数：g(z) = 1 / (1 + e^(-z))
+    """
+    return 1 / (1 + np.exp(-z))
+
+# 重要性质
+z_values = np.array([-10, -5, 0, 5, 10])
+sigmoid_values = sigmoid(z_values)
+
+print("z值:", z_values)
+print("sigmoid(z):", sigmoid_values)
+print("\n性质验证:")
+print("sigmoid(0) =", sigmoid(0))  # 0.5
+print("sigmoid(-z) + sigmoid(z) =", sigmoid(-5) + sigmoid(5))  # 1.0
+```
+
+**Output:**
+
+```
+z值: [-10  -5   0   5  10]
+sigmoid(z): [0.0000454  0.0066929  0.5  0.9933071  0.9999546]
+
+性质验证:
+sigmoid(0) = 0.5
+sigmoid(-z) + sigmoid(z) = 1.0
+```
+
+**Key properties:**
+
+1. **Symmetry**: sigmoid(-z) = 1 - sigmoid(z)
+2. **Monotonicity**: the larger z is, the closer sigmoid(z) is to 1
+3. **Differentiability**: the derivative is g'(z) = g(z)(1-g(z))
+
+### 5.2 Intuition Behind the Cost Function
+
+Why does logistic regression use log loss instead of mean squared error?
+
+#### Advantages of Log Loss
+
+```python
+def visualize_loss_functions():
+    """
+    对比不同损失函数
+    """
+    # 真实标签 y=1 的情况
+    predictions = np.linspace(0.01, 0.99, 100)
+
+    # 对数损失：-log(h)
+    log_loss = -np.log(predictions)
+
+    # 均方误差：(1-h)^2
+    mse_loss = (1 - predictions) ** 2
+
+    plt.figure(figsize=(12, 5))
+
+    # 子图1：y=1时的损失
+    plt.subplot(1, 2, 1)
+    plt.plot(predictions, log_loss, 'b-', label='对数损失', linewidth=2)
+    plt.plot(predictions, mse_loss, 'r--', label='均方误差', linewidth=2)
+    plt.xlabel('预测概率 h(x)')
+    plt.ylabel('损失值')
+    plt.title('当真实标签 y=1 时')
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+
+    # 子图2：y=0时的损失
+    plt.subplot(1, 2, 2)
+    log_loss_0 = -np.log(1 - predictions)
+    mse_loss_0 = predictions ** 2
+    plt.plot(predictions, log_loss_0, 'b-', label='对数损失', linewidth=2)
+    plt.plot(predictions, mse_loss_0, 'r--', label='均方误差', linewidth=2)
+    plt.xlabel('预测概率 h(x)')
+    plt.ylabel('损失值')
+    plt.title('当真实标签 y=0 时')
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+
+    plt.tight_layout()
+    plt.show()
+
+visualize_loss_functions()
+```
+
+**Advantages of Log Loss:**
+
+- ✅ **Strong penalty**: incorrect predictions are penalized more heavily
+- ✅ **Convex function**: guarantees a global optimum
+- ✅ **Gradient-friendly**: the derivative has a simple form
+
+### 5.3 Convergence Analysis of Gradient Descent
+
+#### Effect of Learning Rate
+
+```python
+def compare_learning_rates(X, y, alphas=[0.001, 0.01, 0.1, 1.0]):
+    """
+    对比不同学习率的收敛情况
+    """
+    plt.figure(figsize=(12, 8))
+
+    for alpha in alphas:
+        w = np.zeros(X.shape[1])
+        b = 0
+        costs = []
+
+        for i in range(1000):
+            z = np.dot(X, w) + b
+            h = sigmoid(z)
+
+            # 计算成本
+            cost = compute_cost(X, y, w, b)
+            costs.append(cost)
+
+            # 梯度下降
+            dw = np.dot(X.T, (h - y)) / len(y)
+            db = np.sum(h - y) / len(y)
+
+            w = w - alpha * dw
+            b = b - alpha * db
+
+        plt.plot(costs, label=f'α={alpha}', linewidth=2)
+
+    plt.xlabel('迭代次数')
+    plt.ylabel('成本函数值')
+    plt.title('不同学习率的收敛对比')
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.yscale('log')  # 对数刻度更清晰
+    plt.show()
+
+# 运行对比
+compare_learning_rates(X_train, y_train)
+```
+
+**Observations:**
+
+- 🐌 **α=0.001**: slow but stable convergence
+- ✅ **α=0.01**: moderate convergence speed
+- ⚡ **α=0.1**: fast convergence
+- ❌ **α=1.0**: may oscillate or diverge
+
+### 5.4 Mathematical Principles of Regularization
+
+Regularization prevents overfitting by adding a penalty term to the cost function.
+
+#### L2 Regularization (Ridge)
+
+```python
+def regularized_cost(X, y, w, b, lambda_):
+    """
+    带L2正则化的成本函数
+
+    J(w,b) = 原始成本 + (λ/2m) * Σw²
+    """
+    m = len(y)
+
+    # 原始成本
+    z = np.dot(X, w) + b
+    h = sigmoid(z)
+    cost = -np.mean(y * np.log(h) + (1-y) * np.log(1-h))
+
+    # 正则化项（不包括偏置b）
+    reg_cost = (lambda_ / (2 * m)) * np.sum(w ** 2)
+
+    return cost + reg_cost
+```
+
+#### Choosing the Regularization Strength
+
+```python
+def find_best_lambda(X_train, y_train, X_val, y_val):
+    """
+    通过验证集选择最佳正则化参数
+    """
+    lambdas = [0, 0.001, 0.01, 0.1, 1, 10, 100]
+    train_errors = []
+    val_errors = []
+
+    for lambda_ in lambdas:
+        # 训练模型
+        w, b = train_with_regularization(X_train, y_train, lambda_)
+
+        # 计算误差
+        train_error = compute_cost(X_train, y_train, w, b)
+        val_error = compute_cost(X_val, y_val, w, b)
+
+        train_errors.append(train_error)
+        val_errors.append(val_error)
+
+    # 可视化
+    plt.figure(figsize=(10, 6))
+    plt.plot(lambdas, train_errors, 'b-o', label='训练误差', linewidth=2)
+    plt.plot(lambdas, val_errors, 'r-o', label='验证误差', linewidth=2)
+    plt.xlabel('正则化参数 λ')
+    plt.ylabel('成本函数值')
+    plt.title('正则化参数选择')
+    plt.xscale('log')
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.show()
+
+    # 选择验证误差最小的λ
+    best_lambda = lambdas[np.argmin(val_errors)]
+    print(f"最佳正则化参数: λ = {best_lambda}")
+
+    return best_lambda
+```
+
+---
+
+## 6 - Practical Tips and Common Pitfalls
+
+### 6.1 Feature Engineering Techniques
+
+#### The Importance of Feature Scaling
+
+```python
+def feature_scaling_comparison(X, y):
+    """
+    Compare convergence speed before and after feature scaling.
+    """
+    from sklearn.preprocessing import StandardScaler
+
+    # Training without scaling
+    w1, b1, costs1 = train_logistic_regression(X, y, alpha=0.01, iterations=1000)
+
+    # Training with scaling
+    scaler = StandardScaler()
+    X_scaled = scaler.fit_transform(X)
+    w2, b2, costs2 = train_logistic_regression(X_scaled, y, alpha=0.01, iterations=1000)
+
+    # Compare the convergence curves
+    plt.figure(figsize=(10, 6))
+    plt.plot(costs1, label='Unscaled', linewidth=2)
+    plt.plot(costs2, label='Scaled', linewidth=2)
+    plt.xlabel('Iterations')
+    plt.ylabel('Cost')
+    plt.title('Effect of Feature Scaling on Convergence Speed')
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.show()
+```
+
+**Feature scaling methods:**
+
+1. **Standardization (Z-score)**
+
+```python
+X_scaled = (X - X.mean(axis=0)) / X.std(axis=0)
+```
+
+2. **Normalization (Min-Max)**
+
+```python
+X_normalized = (X - X.min(axis=0)) / (X.max(axis=0) - X.min(axis=0))
+```
+
+#### Creating Polynomial Features
+
+```python
+def create_polynomial_features(X, degree=2):
+    """
+    Create polynomial features.
+
+    For example: [x1, x2] -> [x1, x2, x1², x1*x2, x2²]
+    """
+    from sklearn.preprocessing import PolynomialFeatures
+
+    poly = PolynomialFeatures(degree=degree, include_bias=False)
+    X_poly = poly.fit_transform(X)
+
+    print(f"Original number of features: {X.shape[1]}")
+    print(f"Number of polynomial features: {X_poly.shape[1]}")
+    print(f"Feature names: {poly.get_feature_names_out()}")
+
+    return X_poly
+```
+
+### 6.2 Model Evaluation Metrics
+
+Accuracy is not the only evaluation metric, especially when the classes are imbalanced.
+
+#### Confusion Matrix
+
+```python
+def plot_confusion_matrix(y_true, y_pred):
+    """
+    Plot the confusion matrix.
+    """
+    from sklearn.metrics import confusion_matrix
+    import seaborn as sns
+
+    cm = confusion_matrix(y_true, y_pred)
+
+    plt.figure(figsize=(8, 6))
+    sns.heatmap(cm, annot=True, fmt='d', cmap='Blues',
+                xticklabels=['Predicted Negative', 'Predicted Positive'],
+                yticklabels=['Actual Negative', 'Actual Positive'])
+    plt.title('Confusion Matrix')
+    plt.ylabel('Actual Label')
+    plt.xlabel('Predicted Label')
+    plt.show()
+
+    # Compute the metrics
+    tn, fp, fn, tp = cm.ravel()
+
+    accuracy = (tp + tn) / (tp + tn + fp + fn)
+    precision = tp / (tp + fp)
+    recall = tp / (tp + fn)
+    f1_score = 2 * (precision * recall) / (precision + recall)
+
+    print(f"Accuracy: {accuracy:.4f}")
+    print(f"Precision: {precision:.4f}")
+    print(f"Recall: {recall:.4f}")
+    print(f"F1 Score: {f1_score:.4f}")
+```
+
+#### ROC Curve and AUC
+
+```python
+def plot_roc_curve(X, y, w, b):
+    """
+    Plot the ROC curve.
+    """
+    from sklearn.metrics import roc_curve, auc
+
+    # Get predicted probabilities
+    z = np.dot(X, w) + b
+    y_prob = sigmoid(z)
+
+    # Compute the ROC curve
+    fpr, tpr, thresholds = roc_curve(y, y_prob)
+    roc_auc = auc(fpr, tpr)
+
+    # Plot
+    plt.figure(figsize=(8, 6))
+    plt.plot(fpr, tpr, 'b-', linewidth=2,
+             label=f'ROC Curve (AUC = {roc_auc:.3f})')
+    plt.plot([0, 1], [0, 1], 'r--', linewidth=2, label='Random Guess')
+    plt.xlabel('False Positive Rate (FPR)')
+    plt.ylabel('True Positive Rate (TPR)')
+    plt.title('ROC Curve')
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.show()
+
+    return roc_auc
+```
+
+### 6.3 Handling Class Imbalance
+
+When the numbers of positive and negative samples differ greatly, special handling is needed.
+
+#### Method 1: Adjusting Class Weights
+
+```python
+def weighted_logistic_regression(X, y, pos_weight=1.0):
+    """
+    Logistic regression with class weights.
+
+    pos_weight: weight multiplier for positive samples
+    """
+    def weighted_cost(w, b):
+        z = np.dot(X, w) + b
+        h = sigmoid(z)
+
+        # Give positive samples extra weight
+        weights = np.where(y == 1, pos_weight, 1.0)
+        cost = -np.mean(weights * (y * np.log(h) + (1-y) * np.log(1-h)))
+
+        return cost
+
+    # The training procedure is similar, but uses the weighted cost
+    # ...
+```
+
+#### Method 2: Resampling
+
+```python
+def balance_dataset(X, y, method='oversample'):
+    """
+    Balance the dataset.
+
+    method: 'oversample' or 'undersample'
+    """
+    from imblearn.over_sampling import SMOTE
+    from imblearn.under_sampling import RandomUnderSampler
+
+    if method == 'oversample':
+        # SMOTE oversampling
+        smote = SMOTE(random_state=42)
+        X_balanced, y_balanced = smote.fit_resample(X, y)
+    else:
+        # Undersampling
+        rus = RandomUnderSampler(random_state=42)
+        X_balanced, y_balanced = rus.fit_resample(X, y)
+
+    print(f"Original data: positive={np.sum(y==1)}, negative={np.sum(y==0)}")
+    print(f"After balancing: positive={np.sum(y_balanced==1)}, negative={np.sum(y_balanced==0)}")
+
+    return X_balanced, y_balanced
+```
+
+### 6.4 Debugging Checklist
+
+When you run into problems, go through the following checks in order:
+
+- [ ] **Data checks**
+  - Are the labels 0/1?
+  - Are there any missing values?
+  - Are the feature ranges reasonable?
+
+- [ ] **Sigmoid function checks**
+  - Did you handle numerical overflow?
+  - Is the output within the (0,1) range?
+
+- [ ] **Cost function checks**
+  - Is the initial cost reasonable (about 0.693)?
+  - Is the cost decreasing monotonically?
+  - Do NaN or Inf values appear?
+
+- [ ] **Gradient checks**
+  - Verify with numerical gradients
+  - Is the magnitude of the gradient reasonable?
+
+- [ ] **Learning rate tuning**
+  - Start small (0.001)
+  - Watch the cost curve
+  - Avoid oscillation or divergence
+
+### 6.5 Performance Optimization Tips
+
+#### Vectorized Implementation
+
+```python
+# ❌ Slow loop version
+def predict_slow(X, w, b):
+    predictions = []
+    for i in range(len(X)):
+        z = np.dot(X[i], w) + b
+        predictions.append(sigmoid(z))
+    return np.array(predictions)
+
+# ✅ Fast vectorized version
+def predict_fast(X, w, b):
+    z = np.dot(X, w) + b
+    return sigmoid(z)
+
+# Performance comparison
+import time
+
+start = time.time()
+pred_slow = predict_slow(X_train, w, b)
+time_slow = time.time() - start
+
+start = time.time()
+pred_fast = predict_fast(X_train, w, b)
+time_fast = time.time() - start
+
+print(f"Loop version: {time_slow*1000:.2f} ms")
+print(f"Vectorized version: {time_fast*1000:.2f} ms")
+print(f"Speedup: {time_slow/time_fast:.1f}x")
+```
+
+---
+
+
+## 7 - Directions for Further Learning
+
+Once you've mastered logistic regression, you can keep exploring:
+
+### 7.1 Multi-class Problems
+
+**One-vs-Rest strategy:**
+
+```python
+def one_vs_rest_classifier(X, y, num_classes):
+    """
+    One-vs-Rest classifier.
+    """
+    models = []
+
+    for c in range(num_classes):
+        # Treat class c as positive and all others as negative
+        y_binary = (y == c).astype(int)
+
+        # Train a binary classifier
+        w, b = train_logistic_regression(X, y_binary)
+        models.append((w, b))
+
+    return models
+
+def predict_multiclass(X, models):
+    """
+    Multi-class prediction.
+    """
+    probabilities = []
+
+    for w, b in models:
+        z = np.dot(X, w) + b
+        prob = sigmoid(z)
+        probabilities.append(prob)
+
+    # Pick the class with the highest probability
+    probabilities = np.array(probabilities).T
+    predictions = np.argmax(probabilities, axis=1)
+
+    return predictions
+```
+
+### 7.2 Softmax Regression
+
+Another approach to multi-class classification:
+
+```python
+def softmax(z):
+    """
+    Softmax function: converts logits into a probability distribution.
+    """
+    exp_z = np.exp(z - np.max(z, axis=1, keepdims=True))  # numerically stable
+    return exp_z / np.sum(exp_z, axis=1, keepdims=True)
+```
+
+### 7.3 Advanced Optimization Algorithms
+
+Beyond gradient descent, there are more efficient optimizers:
+
+- **Adam**: adaptive learning rate
+- **RMSprop**: well suited to non-stationary objectives
+- **L-BFGS**: second-order optimization method
+
+### 7.4 The Bridge to Deep Learning
+
+Logistic regression is the foundation of neural networks:
+
+```
+Logistic Regression → Single-Layer Neural Network → Multi-Layer Neural Network → Deep Learning
+```
+
+---
+
+<a name="wrap-up"></a>
+
+## Summary
+
+Congratulations on completing this hands-on journey through logistic regression! You have learned how to:
+
+- Predict binary outcomes using real data.
+- Code the core functions and optimize them.
+- Visualize the results to understand the model.
+- Use regularization to handle complex patterns.
+
+Try tuning parameters such as `alpha` or `lambda_` to see how the model changes. Keep exploring and happy learning!
+
+---
+
+**Some of the content and ideas in this article draw on the lectures of [Andrew Ng](https://www.andrewng.org/) in the [Coursera Machine Learning course](https://www.coursera.org/learn/machine-learning). Many thanks for his outstanding contributions to the field of machine learning.**

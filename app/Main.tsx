@@ -8,6 +8,7 @@ import Socials from '@/components/Socials'
 import PostList, { type Entry } from '@/components/PostList'
 import Icon, { Flare, Scrawl } from '@/components/Icon'
 import siteMetadata from '@/data/siteMetadata'
+import { getMessages, type Locale } from '@/lib/i18n'
 
 const MAX_DISPLAY = 5
 const fallbackWords = [
@@ -22,17 +23,21 @@ export default function Home({
   posts,
   topTags,
   avatar,
+  locale = 'zh',
 }: {
   posts: Entry[]
   topTags: string[]
   avatar: string
+  locale?: Locale
 }) {
+  const t = getMessages(locale)
+
   return (
     <div className="front">
       <section className="intro">
         <HeroPortrait>
           <Orbit />
-          <Link href="/about" className="face" aria-label="关于 Allen">
+          <Link href="/about" className="face" aria-label={t.aboutAllenAria}>
             <Image
               className="avatar"
               width={232}
@@ -57,20 +62,20 @@ export default function Home({
         <div className="explore">
           Exploring <TypeWriter words={topTags.length ? topTags : fallbackWords} />
         </div>
-        <p className="bio">写代码，也写下没想明白的事。</p>
+        <p className="bio">{t.bio}</p>
         <Socials />
       </section>
       <section className="recent column">
         <div className="section-head">
           <h2>
             <Icon name="pen" />
-            最近文章
+            {t.recentPosts}
           </h2>
           <Link className="all" href="/blog">
-            全部文章 <Icon name="right" size={17} />
+            {t.allPosts} <Icon name="right" size={17} />
           </Link>
         </div>
-        <PostList posts={posts.slice(0, MAX_DISPLAY)} />
+        <PostList posts={posts.slice(0, MAX_DISPLAY)} locale={locale} />
         {siteMetadata.newsletter?.provider && <NewsletterForm />}
       </section>
     </div>

@@ -1,0 +1,230 @@
+---
+title: 'MySQL Index Optimization in Practice: From Principles to EXPLAIN'
+date: '2024-03-21'
+tags:
+  - MySQL
+  - Index
+  - Performance
+  - Database
+draft: false
+comments: true
+summary: >-
+  A thorough walkthrough of MySQL index optimization: B+Tree structure, leftmost
+  prefix, table lookups and covering indexes, reading EXPLAIN output, common
+  index failures and fixes, plus interactive visualizations.
+authors:
+  - allen
+sourceHash: 22b8aa39e1311ab2
+---
+# MySQL Index Optimization in Practice: From Principles to EXPLAIN
+
+An index isn't "fast because you built it" — it's "fast because you built it right."
+
+This article gives you a path that even a beginner can follow:
+
+1. First, understand why indexes make queries faster
+2. Next, learn which SQL queries can actually use an index
+3. Finally, use EXPLAIN to verify whether your optimization worked
+
+
+## Table of Contents
+
+- [1 - Why Indexes Are Fast](#1)
+- [2 - Core Mechanics of B+Tree Indexes](#2)
+- [3 - Leftmost Prefix and Composite Indexes](#3)
+- [4 - Table Lookups, Covering Indexes, and Index Condition Pushdown](#4)
+- [5 - Reading EXPLAIN in Practice](#5)
+- [6 - Common Cases Where Indexes Stop Being Used](#6)
+- [7 - Interactive Visualizations](#7)
+- [8 - Actionable Optimization Checklist](#8)
+
+---
+
+<a name="1"></a>
+
+## 1 - Why Indexes Are Fast
+
+Without an index, MySQL often has no choice but to scan the entire table:
+
+```sql
+SELECT id, username FROM users WHERE username = 'john';
+```
+
+If `username` has no index, the optimizer may end up reading a large number of irrelevant rows.
+
+With an index:
+
+```sql
+CREATE INDEX idx_users_username ON users(username);
+```
+
+The optimizer can use the index to quickly locate the target records, then look up the full rows only as needed.
+
+---
+
+<a name="2"></a>
+
+## 2 - Core Mechanics of B+Tree Indexes
+
+MySQL InnoDB uses B+Tree indexes by default (often informally called B-Tree).
+
+Key points:
+
+- **Non-leaf nodes**: store only keys and child pointers
+- **Leaf nodes**: store keys and information for locating records
+- **Leaf linked list**: supports range queries and ordered scans
+
+That's why these kinds of queries are usually index-friendly:
+
+- Equality: `=`
+- Range: `>`, `<`, `BETWEEN`
+- Sorting: `ORDER BY` (when it matches the index order)
+
+---
+
+<a name="3"></a>
+
+## 3 - Leftmost Prefix and Composite Indexes
+
+Given this composite index:
+
+```sql
+CREATE INDEX idx_user_status_time ON orders(user_id, status, created_at);
+```
+
+Common patterns that use it efficiently:
+
+```sql
+-- Uses (user_id)
+SELECT * FROM orders WHERE user_id = 1001;
+
+-- Uses (user_id, status)
+SELECT * FROM orders WHERE user_id = 1001 AND status = 'paid';
+
+-- Uses (user_id, status, created_at)
+SELECT * FROM orders
+WHERE user_id = 1001 AND status = 'paid' AND created_at >= '2025-01-01';
+```
+
+Patterns that don't work as well:
+
+```sql
+-- Skips the leftmost column user_id, so this composite index usually can't be used efficiently
+SELECT * FROM orders WHERE status = 'paid';
+```
+
+---
+
+<a name="4"></a>
+
+## 4 - Table Lookups, Covering Indexes, and Index Condition Pushdown
+
+### 4.1 Table Lookups (回表)
+
+If a secondary index doesn't contain all the columns the query needs, MySQL has to look up the index first and then fetch the full row from the primary key index.
+
+### 4.2 Covering Indexes
+
+When every column needed by the query is in the same index, the table lookup is avoided:
+
+```sql
+CREATE INDEX idx_users_name_age ON users(name, age);
+
+SELECT age FROM users WHERE name = 'John';
+```
+
+### 4.3 Index Condition Pushdown (ICP)
+
+For certain range conditions, MySQL can filter at the index level before fetching rows, reducing the number of lookups.
+
+---
+
+<a name="5"></a>
+
+## 5 - Reading EXPLAIN in Practice
+
+```sql
+EXPLAIN SELECT age FROM users WHERE name = 'John';
+```
+
+Focus on:
+
+- `type`: access method (`const` / `ref` / `range` are usually better than `ALL`)
+- `key`: the index actually used
+- `rows`: estimated number of rows scanned
+- `Extra`: things like `Using index` (covering index) and `Using filesort` (extra sorting)
+
+A practical goal:
+
+- `type` moves from `ALL` to `ref` or `range`
+- `rows` drops significantly
+- `Extra` no longer shows `Using filesort` or `Using temporary` (if that's achievable)
+
+---
+
+<a name="6"></a>
+
+## 6 - Common Cases Where Indexes Stop Being Used
+
+1. **Applying a function to an indexed column**
+
+```sql
+-- May not use the index
+SELECT * FROM users WHERE DATE(created_at) = '2025-01-01';
+
+-- Rewritten as a range, which usually can use the index
+SELECT * FROM users
+WHERE created_at >= '2025-01-01' AND created_at < '2025-01-02';
+```
+
+2. **Implicit type conversion**
+
+```sql
+-- phone is varchar; passing an int may trigger a conversion
+SELECT * FROM users WHERE phone = 13800138000;
+```
+
+3. **Leading wildcard**
+
+```sql
+-- '%abc' generally can't use the prefix capability of a normal B+Tree index
+SELECT * FROM docs WHERE title LIKE '%mysql';
+```
+
+---
+
+<a name="7"></a>
+
+## 7 - Interactive Visualizations
+
+<IframeEmbed
+  src="/visualizations/mysql-bplustree-simulator.html"
+  minHeight={460}
+  title="MySQL B+Tree structure simulator"
+/>
+
+<IframeEmbed
+  src="/visualizations/mysql-leftmost-prefix-lab.html"
+  minHeight={460}
+  title="Leftmost prefix matching lab"
+/>
+
+<IframeEmbed
+  src="/visualizations/mysql-explain-cost-comparator.html"
+  minHeight={440}
+  title="EXPLAIN cost comparison"
+/>
+
+---
+
+<a name="8"></a>
+
+## 8 - Actionable Optimization Checklist
+
+- [ ] Are your core slow SQL queries captured (slow query log / APM)?
+- [ ] Do you run `EXPLAIN` before changing an index?
+- [ ] Is the column order of your composite indexes designed around filter selectivity and query patterns?
+- [ ] Have you confirmed the trade-off between "better reads" and "more write overhead"?
+- [ ] Do you periodically clean up unused or duplicate indexes?
+
+If you're just getting started with performance optimization, I recommend starting with the "**Top 5 slow SQL queries + EXPLAIN comparisons**" approach — the payoff is usually immediate.

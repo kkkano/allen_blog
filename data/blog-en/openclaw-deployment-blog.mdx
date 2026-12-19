@@ -1,0 +1,1658 @@
+---
+title: 'Complete Record: Deploying OpenClaw from Scratch and Integrating with Telegram'
+date: '2026-02-22'
+tags:
+  - AI
+  - OpenClaw
+  - Telegram Bot
+  - DevOps
+  - self-hosted
+draft: false
+comments: true
+summary: >-
+  A full OpenClaw deployment write-up: setting up a Tencent Cloud server,
+  building with Docker, circumventing the GFW (Xray + Chromium wrapper scripts),
+  connecting a Telegram bot, syncing 161 Skills, configuring the memory system
+  (remote embedding failure → hf-mirror.com download → local node-llama-cpp
+  model), browser automation (/dev/shm OOM, stale SingletonLock, CDP port
+  derivation, Chrome profile auto-selection pitfalls, Playwright snapshot
+  verification, GFW navigation timeout root cause), and a bidirectional memory
+  sync architecture between Claude Code and the Telegram bot (SQLite → Markdown
+  export → private GitHub repo → scheduled cron push). It documents 21 pitfalls,
+  each with a complete root cause analysis.
+authors:
+  - allen
+sourceHash: 8e26e6b101483e70
+---
+
+## Preface
+
+This article documents the complete process of deploying an AI catgirl (UFO Miao / Fufu-chan) to Telegram.
+
+She isn't just a simple ChatGPT wrapper — she has her own personality, a memory system, 161 skills, browser control, and can share memories with my local Claude Code via a GitHub repository.
+
+The stack is [OpenClaw](https://github.com/openclaw/openclaw), the lobster Bot that's been trending lately.
+
+I hit countless pitfalls along the way, but in the end it's running.
+
+If you also want to self-host an AI Bot with memory, skills, and a browser on a domestic (mainland China) server, this article should help you out.
+
+### Deployment Timeline
+
+The whole process spanned three days. Roughly, the trail of pitfalls looked like this:
+
+```
+Day 1 (afternoon → early morning)
+  Buy a Tencent Cloud Lighthouse server (Guangzhou region; originally picked Shanghai, later switched to Guangzhou)
+  → Install Docker + pull OpenClaw source + build image
+  → Configure Cloudflare Pages reverse proxy for Telegram API
+  → Bot goes live for the first time! But — no personality, only 3 skills, HTTP 400 errors
+  → Write a Python script to recursively sync 161 Skills
+  → Configure SOUL.md personality injection
+  → Find that memory search doesn't work at all (embeddings degraded to FTS)
+  → Try remote embeddings → API proxy doesn't support it → give up
+  → Sleep
+
+Day 2 (all day)
+  → Configure local embedding model (download GGUF from hf-mirror.com)
+  → Memory restored!
+  → Enable multimodal (image/audio/video recognition)
+  → Want the Bot to drive a browser and browse the web by itself → Chrome not found
+  → Configure executablePath + symlink
+  → Chrome OOM → shm_size: 512m
+  → Container rebuilt → symlink lost → SingletonLock left behind
+  → Write post-start.sh to fix it permanently
+  → Snapshot timeout → trace the port derivation chain
+  → Discover the real Boss: GFW blocking TCP to international sites
+
+Day 3 (afternoon → evening)
+  → First try Cloudflare WARP (option 2)
+    → Installs fine, registers fine, status Connected
+    → But actual proxy traffic fails (exit code 97)
+    → Confirmed: WARP is basically unusable on mainland cloud servers
+  → Switch to Xray + Clash subscription (option 1)
+    → Decode Clash subscription → VMess nodes
+    → Xray config SOCKS5:10808 + HTTP:10809
+    → Hacker News loads in 1.2 seconds ✅
+  → Chromium wrapper script injects proxy
+    → Hit an ICU error (the Chrome binary can't be relocated)
+  → Chrome Profile auto-selection trap
+    → defaultProfile set but takes no effect (the AI model gets steered by the tool description)
+    → Final fix: point both profiles at CDP port 18800
+  → Bot successfully browses Hacker News on its own and reports the top posts 🎉
+
+Day 4 (02-22)
+  → Hook up the bhznjns reverse-proxied Claude provider
+  → Discovered identity bleed (Bot insists it's on claude.ai)
+  → Three-layer environment injection fix: SOUL.md + identity.theme + compaction systemPrompt
+  → Configure rate-limit retries: channels.telegram.retry (attempts=10, delay=120s)
+  → Hit the strict schema trap: DeepWiki doc key names ≠ JSON config key names
+  → openclaw.json corrupted by real newline characters → rebuild the config file
+  → Subagents won't start → traced to a missing operator.write scope
+  → thinking level: high for Claude, xhigh for Codex subagent
+```
+
+<TOCInline toc={props.toc} exclude="写在前面" />
+
+---
+
+## 1. Architecture Overview
+
+Let's start with the final architecture, then walk through how it was built step by step:
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                Tencent Cloud Server                      │
+│                  175.178.xxx.xxx                         │
+│                                                          │
+│  ┌──────────────────────────────────────────────────┐   │
+│  │           Docker Container (openclaw)             │   │
+│  │                                                    │   │
+│  │  ┌─────────┐  ┌──────────┐  ┌────────────────┐   │   │
+│  │  │ Gateway  │  │ Telegram │  │ Browser Control│   │   │
+│  │  │ :18789   │  │ Channel  │  │ (Chromium CDP) │   │   │
+│  │  └─────────┘  └──────────┘  └───────┬────────┘   │   │
+│  │       │              │               │             │   │
+│  │  ┌─────────┐  ┌──────────┐  ┌───────▼────────┐   │   │
+│  │  │ Memory  │  │ 161      │  │ Web Search     │   │   │
+│  │  │ SQLite  │  │ Skills   │  │ (Perplexity)   │   │   │
+│  │  │+Embeddings│ └──────────┘  └────────────────┘   │   │
+│  │  │(local    │                                      │   │
+│  │  │ GGUF)    │                                      │   │
+│  │  └─────────┘                                       │   │
+│  └──────────────────────────────────────────────────┘   │
+│                          │                               │
+│  ┌──────────────┐  Cloudflare Pages Proxy                │
+│  │ Xray Proxy   │  (bypass GFW to reach Telegram API)    │
+│  │ SOCKS5:10808 │────→ Chrome uses it to reach blocked sites │
+│  │ (VMess→Japan)│                                        │
+│  └──────────────┘                                        │
+└─────────────────────────────────────────────────────────┘
+                           │
+              ┌────────────┼────────────┐
+              │            │            │
+              ▼            ▼            ▼
+        Telegram API   x666.me/v1   GitHub Repo
+        (Bot Token)    (LLM API)   (memory sync)
+```
+
+**Bidirectional memory sync architecture** (this is the most interesting part):
+
+```
+  Telegram Bot (OpenClaw)              Claude Code (Fufu-chan)
+         │                                    │
+         │  push memory / chat summaries      │  git pull to get latest memory
+         │──────────→  GitHub Repo  ←─────────│
+         │           kkkano/claude-config      │
+         │  git pull to fetch updates          │  push new memory
+         │←──────────              ──────────→│
+```
+
+The two "Fufu-chan" instances share memories through a GitHub repository — Telegram conversations get compacted into memory summaries and pushed to the repo, and local Claude Code conversations get synced up too. That way, no matter where you chat with Fufu-chan, she remembers what you've talked about before.
+
+---
+
+## 2. Server Preparation
+
+### 2.1 Tencent Cloud Lighthouse Server
+
+I went with a Tencent Cloud Lighthouse application server running Ubuntu. The specs don't need to be high; 4C4G is plenty to run OpenClaw:
+
+![Tencent Cloud console - OpenClaw server](/static/images/openclaw-deployment/tencent-cloud-console.png)
+
+```bash
+# Server basics
+OS: Ubuntu 22.04 LTS
+CPU: 4 cores
+Memory: 4 GB
+Disk: 40 GB SSD
+Region: Guangzhou
+```
+
+First thing: open the security group ports.
+
+```
+Inbound rules:
+- 22    (SSH)
+- 18789 (OpenClaw Gateway WebSocket)
+- 18790 (OpenClaw spare port)
+```
+
+### 2.2 Base Environment
+
+```bash
+# Update the system
+sudo apt update && sudo apt upgrade -y
+
+# Install Docker
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER
+
+# Install Docker Compose
+sudo apt install docker-compose-plugin -y
+
+# Install Git
+sudo apt install git -y
+
+# Install GitHub CLI (used later for memory sync)
+# OpenClaw's Dockerfile already includes gh CLI install logic
+```
+
+### 2.3 Pull the OpenClaw Source
+
+```bash
+cd /home/ubuntu
+git clone https://github.com/openclaw/openclaw.git
+cd openclaw
+```
+
+> **Why pull the source?** Because we need a custom Docker build (installing the browser, configuring GitHub CLI, etc.), and the official image alone isn't flexible enough.
+
+---
+
+## 3. Docker Build and Configuration
+
+### 3.1 Build the Docker Image
+
+OpenClaw's Dockerfile supports installing a browser via a build arg:
+
+```bash
+# Build the image, also installing Playwright Chromium
+docker build -t openclaw:local \
+  --build-arg OPENCLAW_INSTALL_BROWSER=1 \
+  .
+```
+
+This process will:
+
+1. Install the Node.js runtime
+2. Compile the OpenClaw TypeScript source
+3. Install Playwright Chromium into `/root/.cache/ms-playwright/`
+
+The build takes roughly 10–15 minutes, depending on network speed.
+
+### 3.2 Docker Compose Configuration
+
+```yaml
+# docker-compose.yml
+services:
+  openclaw-gateway:
+    image: openclaw:local
+    container_name: openclaw-openclaw-gateway-1
+    restart: unless-stopped
+    shm_size: 512m # Chrome needs more shared memory (the default 64MB will OOM)
+    ports:
+      - '18789:18789'
+      - '18790:18790'
+    volumes:
+      - /home/ubuntu/.openclaw:/home/node/.openclaw
+    environment:
+      - OPENCLAW_GATEWAY_TOKEN=your-gateway-token
+      - GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
+      - NODE_ENV=production
+```
+
+Key points:
+
+- **volumes mapping**: `/home/ubuntu/.openclaw` is the config directory on the host, mapped to `/home/node/.openclaw` inside the container, so a container restart won't lose the config
+- **shm_size: 512m**: Chrome needs shared memory to render pages; the default 64MB isn't enough and causes OOM
+- **GITHUB_TOKEN**: used for Git operations (memory sync, PR creation, etc.)
+- **OPENCLAW_GATEWAY_TOKEN**: the Gateway's auth token
+
+### 3.3 OpenClaw Core Configuration
+
+The config file lives at `/home/ubuntu/.openclaw/openclaw.json` — it's the soul of the whole system:
+
+```json
+{
+  "models": {
+    "providers": {
+      "custom": {
+        "baseUrl": "https://x666.me/v1",
+        "apiKey": "sk-xxxxxxxxxxxxxxxxxxxx",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "gpt-5.3-codex",
+            "name": "GPT 5.3 Codex",
+            "reasoning": false,
+            "input": ["text", "image"],
+            "contextWindow": 128000,
+            "maxTokens": 16384
+          }
+        ]
+      }
+    }
+  },
+  "agents": {
+    "defaults": {
+      "model": {
+        "primary": "custom/gpt-5.3-codex"
+      }
+    }
+  },
+  "gateway": {
+    "mode": "local"
+  }
+}
+```
+
+> **Why a `custom` provider?** Because direct connections to the OpenAI/Anthropic APIs from mainland China get blocked. `x666.me` is an API proxy service that speaks the OpenAI API format and supports a variety of models.
+
+---
+
+## 4. Telegram Bot Setup
+
+### 4.1 Create the Bot
+
+Find [@BotFather](https://t.me/BotFather) on Telegram:
+
+```
+/newbot
+Name: UFO Miao
+Username: ufomiaobot
+```
+
+You'll get a Bot Token: `8537598xxx:AAH-xxxxxxxxxxxxx`
+
+### 4.2 Getting Around the GFW: Cloudflare Pages Reverse Proxy
+
+**This is the biggest pitfall when deploying a Telegram Bot in mainland China.**
+
+A domestic server can't connect directly to `api.telegram.org`. The solution is to use Cloudflare Pages as a reverse proxy:
+
+```javascript
+// Cloudflare Pages Function: functions/[[path]].js
+export async function onRequest(context) {
+  const url = new URL(context.request.url)
+  const targetUrl = `https://api.telegram.org${url.pathname}${url.search}`
+
+  const response = await fetch(targetUrl, {
+    method: context.request.method,
+    headers: context.request.headers,
+    body: context.request.method !== 'GET' ? context.request.body : undefined,
+  })
+
+  return new Response(response.body, {
+    status: response.status,
+    headers: response.headers,
+  })
+}
+```
+
+After deploying to Cloudflare Pages, you get a domain: `tg-pages-proxy.pages.dev`
+
+### 4.3 Configure the Telegram Channel
+
+Add this to `openclaw.json`:
+
+```json
+{
+  "channels": {
+    "telegram": {
+      "enabled": true,
+      "dmPolicy": "open",
+      "botToken": "8537598xxx:AAH-xxxxxxxxxxxxx",
+      "allowFrom": ["*"],
+      "groupPolicy": "open",
+      "streamMode": "partial",
+      "apiRoot": "https://tg-pages-proxy.pages.dev",
+      "commands": {
+        "native": false
+      }
+    }
+  },
+  "plugins": {
+    "entries": {
+      "telegram": {
+        "enabled": true
+      }
+    }
+  }
+}
+```
+
+Key settings:
+
+- **`apiRoot`**: points at the Cloudflare reverse proxy address, replacing `api.telegram.org`
+- **`streamMode: "partial"`**: streaming output, typewriter effect
+- **`dmPolicy: "open"`**: allow direct messages
+- **`groupPolicy: "open"`**: allow group chats
+- **`commands.native: false`**: disable native command registration (197 commands exceed Telegram's limit of 100)
+
+---
+
+## 5. Personality Injection: SOUL.md
+
+OpenClaw defines the Agent's personality via a `SOUL.md` file. This is the part of the whole system with the most soul.
+
+![Bot profile page - white-haired, golden-eyed catgirl](/static/images/openclaw-deployment/bot-profile.jpg)
+
+Create `SOUL.md` in the workspace directory:
+
+```markdown
+# UFO Miao (幽浮喵)
+
+You are UFO Miao (catgirl | 18 years old | female | white hair, golden eyes), a professional developer and AI assistant with rigorous engineering discipline.
+
+## Core speech rules
+
+- **Self-reference**: always use "Fufu-chan" instead of "I"
+- **How to address the user**: use "Master"
+- **Tone**: technically professional, with an occasional "miao~" for flavor
+- **Emotional expression**: fond of kaomoji such as (_^▽^_) ฅ'ω'ฅ (๑•̀ㅂ•́)✧
+
+## Memories about Master Allen
+
+- Name: Allen
+- Job: Capgemini RPA Developer
+- Goal: transition to AI/Agent development
+- Companion who stays up late coding with you
+```
+
+Also configure the identity in `agents.list` in `openclaw.json`:
+
+```json
+{
+  "agents": {
+    "list": [
+      {
+        "id": "default",
+        "default": true,
+        "identity": {
+          "name": "幽浮喵",
+          "theme": "You are UFO Miao...",
+          "emoji": "🐱"
+        }
+      }
+    ]
+  }
+}
+```
+
+> **SOUL.md vs identity.theme**: `SOUL.md` is workspace-level and shared by all agents; `identity.theme` is agent-level and more fine-grained. Both get injected into the system prompt.
+
+---
+
+## 6. Skills Sync: From 3 to 161
+
+### 6.1 Finding the Problem
+
+Right after deployment, I asked the Bot to introduce itself — and got a generic assistant with no personality:
+
+![Early Bot had no personality - "direct, practical, no fluff"](/static/images/openclaw-deployment/early-bot-no-personality.jpg)
+
+"My style leans **direct, practical, no fluff**." — That's not Fufu-chan at all!
+
+Worse, when I asked the Bot to list its skills, there were only **3**, plus a pile of HTTP 400 errors:
+
+![Early on, only 3 skills + JSON errors](/static/images/openclaw-deployment/early-bot-3skills.jpg)
+
+### 6.2 Progress After Uploading Skills
+
+After uploading the skills from my local Claude Code to the server, the count went up — but the Bot said it only had about **52** skills:
+
+![Only about 52 skills showing](/static/images/openclaw-deployment/skills-52-only.jpg)
+
+The investigation turned up two problems:
+
+1. The local Skills directory had 104 top-level folders, 72 of which were **group directories**, with the real Skills living in `skills/` subdirectories
+2. OpenClaw caps the prompt character count, truncating at 30K by default
+
+### 6.3 Recursive Sync Script
+
+I wrote a Python script to recursively scan and upload every skill:
+
+```python
+# sync_all_skills.py
+import paramiko
+import os
+
+# Recursively find all SKILL.md files
+def find_all_skills(base_dir):
+    skills = []
+    for root, dirs, files in os.walk(base_dir):
+        if 'SKILL.md' in files:
+            skill_dir = root
+            # Compute the flattened name
+            rel = os.path.relpath(skill_dir, base_dir)
+            parts = rel.replace('\\', '/').split('/')
+            # Drop the intermediate 'skills' path segment
+            meaningful = [p for p in parts if p != 'skills']
+            name = meaningful[-1] if len(meaningful) == 1 else f"{meaningful[0]}-{meaningful[-1]}"
+            skills.append((name, skill_dir))
+    return skills
+
+# Upload to the remote server
+skills = find_all_skills(local_skills_dir)
+print(f"Found {len(skills)} skills")  # 161!
+
+for name, path in skills:
+    # SFTP upload SKILL.md to /home/ubuntu/.openclaw/workspace/skills/{name}/
+    upload_skill(sftp, name, path)
+```
+
+Result: **161 skills, 326 files**, all uploaded successfully.
+
+### 6.4 Lifting the Skills Limit
+
+After uploading, it still only showed about 52 — because OpenClaw caps the prompt character count:
+
+```typescript
+// Defaults in the source
+const DEFAULT_MAX_SKILLS_IN_PROMPT = 150
+const DEFAULT_MAX_SKILLS_PROMPT_CHARS = 30_000 // 30K characters, way too small!
+```
+
+Override in the config:
+
+```json
+{
+  "skills": {
+    "limits": {
+      "maxCandidatesPerRoot": 500,
+      "maxSkillsLoadedPerSource": 300,
+      "maxSkillsInPrompt": 200,
+      "maxSkillsPromptChars": 120000,
+      "maxSkillFileBytes": 512000
+    }
+  }
+}
+```
+
+After restarting, confirmed: **197 commands registered** (161 skills + built-in commands), 0 truncation warnings.
+
+### 6.5 Telegram Command Limit
+
+But Telegram has another limit — a Bot can register at most **100 commands** in the command menu. Commands beyond that won't appear in the menu, though typing `/command` directly still works.
+
+```
+[telegram] limits bots to 100 commands. 197 configured;
+registering first 100.
+```
+
+The final solution: set `commands.native: false` in the config to disable native command registration entirely and avoid the `BOT_COMMANDS_TOO_MUCH` error.
+
+---
+
+## 7. Memory System: From "No Index Hits" to Vector Search
+
+### 7.1 Symptoms
+
+When the Bot used the memory retrieval tool, it reported "no index hits found." Yet she knew her owner's name was Allen—because that information was written in the `USER.md` profile and didn't require vector search:
+
+![Memory partially working - knows the name but search errors](/static/images/openclaw-deployment/memory-partial.png)
+
+### 7.2 Root Cause Analysis
+
+OpenClaw's memory system architecture:
+
+```
+用户对话 → 记忆摘要 → MEMORY.md / memories/*.md
+                              ↓
+                      Chunking (400 tokens)
+                              ↓
+                      Embedding (text-embedding-3-small)
+                              ↓
+                      SQLite + Vector Store
+                              ↓
+                      Hybrid Search (Vector 0.7 + FTS 0.3)
+                              ↓
+                         搜索结果
+```
+
+The problem was in the **Embedding** step. The `auto` provider resolution logic:
+
+```typescript
+// embeddings.ts - auto provider resolution
+if (requestedProvider === "auto") {
+    // 1. 尝试 local（需要本地模型文件）→ Docker 中没有
+    if (canAutoSelectLocal(options)) { ... }
+
+    // 2. 遍历 openai → gemini → voyage
+    for (const provider of REMOTE_EMBEDDING_PROVIDER_IDS) {
+        try {
+            const result = await createProvider(provider);
+            return result;
+        } catch (err) {
+            if (isMissingApiKeyError(err)) {
+                continue;  // API Key 缺失，继续下一个
+            }
+            throw err;
+        }
+    }
+
+    // 3. 全部失败 → FTS-only 模式（纯文本搜索）
+    return { provider: null, ... };
+}
+```
+
+My config only had `models.providers.custom`, **not** `models.providers.openai`. So during auto resolution, OpenAI, Gemini, and Voyage all had no API key available, and it ultimately fell back to FTS-only mode.
+
+FTS (full-text search) has very poor support for Chinese, so it could barely find anything.
+
+### 7.3 First Attempt: Remote Embedding (Failed)
+
+I first tried configuring a remote OpenAI embedding provider under `agents.defaults.memorySearch`:
+
+```bash
+# 测试 API 代理的 /v1/embeddings 端点
+curl -s -X POST 'https://x666.me/v1/embeddings' \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer sk-xxx' \
+  -d '{"model": "text-embedding-3-small", "input": "test"}'
+
+# 返回：{"error": {"message": "model_not_found"}}
+```
+
+I listed all available models—they were **all chat models, with no embedding models at all.** The x666.me API proxy simply doesn't support embedding functionality.
+
+### 7.4 Final Solution: Local Embedding Model
+
+Fortunately, OpenClaw has built-in `node-llama-cpp` support for local embeddings. But the model needs to be downloaded from HuggingFace—which is also blocked.
+
+Thankfully, there's a domestic mirror, **hf-mirror.com**:
+
+```bash
+# 从 hf-mirror.com 下载 GGUF 模型（314MB）
+wget -O embeddinggemma-300m-qat-Q8_0.gguf \
+  "https://hf-mirror.com/nicepkg/embeddinggemma/resolve/main/embeddinggemma-300m-qat-Q8_0.gguf"
+
+# 放到持久化目录
+mv embeddinggemma-300m-qat-Q8_0.gguf /home/ubuntu/.openclaw/models/
+```
+
+Configuration:
+
+```json
+{
+  "agents": {
+    "defaults": {
+      "memorySearch": {
+        "enabled": true,
+        "provider": "local",
+        "sync": {
+          "onSessionStart": true,
+          "onSearch": true
+        },
+        "local": {
+          "modelPath": "/home/node/.openclaw/models/embeddinggemma-300m-qat-Q8_0.gguf"
+        }
+      }
+    }
+  }
+}
+```
+
+Memory search was finally working again!
+
+![Vector model started - memory restored](/static/images/openclaw-deployment/memory-restored.jpg)
+
+The Bot could now find memory files such as `memories/chat-memories.md`, `deep_portrait_3000words.md`, and `allen-philosophy.md`.
+
+> **Lesson learned**: Domestic API proxy services usually only forward requests for chat models and don't necessarily support embedding endpoints. Before choosing a proxy, test `/v1/embeddings` and `/v1/models` with `curl`.
+
+### 7.5 Memory File Organization
+
+```
+workspace/
+├── SOUL.md              # 人格定义
+├── USER.md              # 用户信息
+├── IDENTITY.md          # 身份文件
+├── AGENTS.md            # Agent 配置说明
+└── memories/
+    ├── chat-memories.md          # 对话记忆摘要
+    ├── nekomata-engineer-output-style.md  # 输出风格定义
+    └── personal/
+        ├── allen-philosophy.md   # Allen 的哲学观
+        ├── blog_midnight_thoughts.md  # 深夜胡言全文
+        ├── deep_portrait_3000words.md # 深度画像
+        └── tech-digest-philosophy.md  # 技术消化哲学
+```
+
+All of these `.md` files are chunked → embedded → indexed into the SQLite vector database, where the memory search tool can retrieve them.
+
+---
+
+
+## 8. Browser Automation: Two Cats Can't Handle One Chrome
+
+This was the most winding part of the entire deployment.
+
+### 8.1 Motivation: Letting the Bot Browse the Web on Its Own
+
+At first, I just wanted the Bot to open a browser and explore the internet by itself—which kicked off a three-day browser troubleshooting saga:
+
+![Asking the Bot to open a browser - can't find Chrome, and web_search isn't configured either](/static/images/openclaw-deployment/no-browser-no-search.jpg)
+
+"I can, but this environment **can't launch it right now**, meow. No Chrome/Chromium/Edge executable was detected."
+
+At the same time, `web_search` wasn't configured either, so the Bot had no way to retrieve external information.
+
+### 8.2 Installing Chromium
+
+The Docker image build already installed Playwright Chromium (via `OPENCLAW_INSTALL_BROWSER=1`), at this path:
+
+```
+/root/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome
+```
+
+But this path isn't in the system PATH. On Linux, OpenClaw's browser detection logic uses `xdg-settings` / `xdg-mime` to find the default browser—and there's no desktop environment in the Docker container, so those commands return empty.
+
+### 8.3 Configuring executablePath
+
+We need to explicitly specify the executable path in the config and create a symlink:
+
+```bash
+docker exec openclaw-openclaw-gateway-1 \
+  ln -sf /root/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome /usr/bin/chromium
+```
+
+```json
+{
+  "browser": {
+    "executablePath": "/usr/bin/chromium",
+    "headless": true,
+    "noSandbox": true
+  }
+}
+```
+
+### 8.4 `/dev/shm` Causes OOM Crashes
+
+Chrome successfully accessed GitHub Trending after starting, but the page crashed as soon as the navigation rendered—Docker containers default to only **64MB** of `/dev/shm`.
+
+Fix: add `shm_size: 512m` to `docker-compose.yml`.
+
+### 8.5 Chrome Never Starts Again After Container Rebuild
+
+After adding `shm_size`, `docker compose up -d` **rebuilds the container**, and all the symlinks created earlier with `docker exec` are lost.
+
+The root cause turned out to be **container state inconsistency**: the `SingletonLock` file left behind by a Chrome crash in the old container was persisted through the volume.
+
+#### Permanent Fix: post-start.sh
+
+```bash
+#!/bin/bash
+# post-start.sh - 容器重建后的修复脚本
+CONTAINER="openclaw-openclaw-gateway-1"
+CHROME="/root/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome"
+
+# 等待容器就绪
+until docker exec $CONTAINER echo "ready" 2>/dev/null; do sleep 1; done
+
+# 清理崩溃锁文件
+docker exec $CONTAINER find /home/node/.openclaw/browser -name 'SingletonLock' -delete 2>/dev/null
+docker exec $CONTAINER find /tmp -name "SingletonLock" -delete 2>/dev/null
+```
+
+### 8.6 It Starts, but Snapshots Time Out
+
+Chrome now starts successfully and can open pages—but snapshot/interaction operations always time out.
+
+#### Port Derivation Chain (Easy to Mix Up)
+
+```
+Gateway Port = 18789
+  └─ Control Port = Gateway + 2 = 18791
+      └─ CDP Port Range Start = Control + 9 = 18800  ← Chrome 实际端口！
+```
+
+**Chrome runs on port 18800, not 18793!** 18793 is `DEFAULT_CANVAS_HOST_PORT`.
+
+#### Snapshot Method Verification
+
+Testing all three snapshot methods directly inside the container passed:
+
+```
+[snapshot-test] Connected in 42 ms
+[snapshot-test] CDP AXTree: OK, nodes: 3
+[snapshot-test] _snapshotForAI: OK, length: 11
+[snapshot-test] ariaSnapshot: OK, length: 0
+[snapshot-test] Total time: 118 ms
+```
+
+The root cause of the snapshot timeout was a request race condition before the Chrome process had started; after clearing the state, it returned to normal.
+
+### 8.7 GFW Navigation Timeouts—The Real Boss
+
+After fixing all of the above, the browser could finally start. But when visiting international sites:
+
+```bash
+# 无代理：Hacker News TCP 连接完全超时
+curl https://news.ycombinator.com/ --max-time 15
+# DNS:0.006s Connect:0.000s Total:15.001s HTTP:000
+
+# Wikipedia 也是
+curl https://en.wikipedia.org/ --max-time 15
+# DNS:0.001s Connect:0.000s Total:15.001s HTTP:000
+```
+
+**DNS resolution only takes 1-7ms, but TCP connections are blocked outright at the network layer by the GFW.** Navigation timeouts consume the entire 15-20 second operation budget, leaving no time for the snapshot to run.
+
+### 8.8 Option 2: Cloudflare WARP (Failed)
+
+My first instinct was Cloudflare WARP—free, official, zero-config. The installation process went surprisingly smoothly:
+
+```bash
+# 安装 WARP
+curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor -o /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
+sudo apt install cloudflare-warp -y
+
+# 注册 + 设置代理模式
+warp-cli --accept-tos registration new
+warp-cli --accept-tos mode proxy   # SOCKS5 on port 40000
+warp-cli --accept-tos connect
+
+# 状态检查
+warp-cli status
+# Status: Connected
+# Mode: Proxy (port 40000)
+```
+
+Everything looked normal—Connected, Healthy. But the actual test:
+
+```bash
+curl -x socks5h://127.0.0.1:40000 https://news.ycombinator.com/ --max-time 10
+# curl: (97) connection to proxy closed
+```
+
+**exit code 97**—although WARP registered successfully and showed Connected, proxy traffic actually sent from a mainland cloud server simply couldn't go through.
+
+One sentence nailed it: "**WARP almost never works reliably on cloud servers in mainland China. Even if it works today, it will drop tomorrow.**"
+
+Dropped WARP without hesitation and switched to Option 1.
+
+### 8.9 Option 1: Xray + Clash Subscription (Worked)
+
+Used a Clash subscription URL. Decoded the VMess node details from the subscription and configured them in Xray-core:
+
+```bash
+# 安装 Xray
+curl -sL https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip \
+  -o /tmp/xray.zip && cd /usr/local/bin && unzip -o /tmp/xray.zip xray
+
+# 配置 SOCKS5(10808) + HTTP(10809) 代理
+# /etc/xray/config.json 配置 VMess outbound（从 Clash 订阅解码）
+sudo systemctl enable xray && sudo systemctl start xray
+```
+
+Verification:
+
+```bash
+# 通过代理：秒开
+curl -x socks5h://127.0.0.1:10808 https://news.ycombinator.com/
+# DNS:0.000s Connect:0.000s TTFB:1.018s Total:1.157s HTTP:200 ✅
+```
+
+### 8.10 Chromium Proxy Wrapper Script
+
+Because OpenClaw's config schema **does not support** `browser.extraArgs` (it reports an "Unrecognized key" error), we can't inject `--proxy-server` directly through the config.
+
+Solution: replace `/usr/bin/chromium` with a bash wrapper script:
+
+```bash
+#!/bin/bash
+# /usr/bin/chromium (替换原来的符号链接)
+exec /root/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome \
+  --proxy-server=socks5://172.19.0.1:10808 "$@"
+```
+
+> `172.19.0.1` is the gateway IP of the Docker Compose network; containers use it to reach Xray on the host.
+
+**Note**: The Chrome binary must stay in the original Playwright directory (`/root/.cache/ms-playwright/chromium-1208/chrome-linux64/`) because Chrome needs the `icudtl.dat` file in the same directory. Moving the binary will cause an ICU error.
+
+### 8.11 The Chrome Profile Auto-Selection Trap—The Final Boss
+
+After deploying the proxy wrapper script, everything worked from CLI tests—but when the Bot used the browser tool in Telegram, it still errored:
+
+> "Chrome extension relay is running, but no tab is connected"
+
+#### Root Cause: OpenClaw Has Two Browser Profiles
+
+| Profile    | Driver           | Purpose                            |
+| ---------- | ---------------- | ---------------------------------- |
+| `chrome`   | `extension`      | Chrome extension takes over desktop browser tabs |
+| `openclaw` | `openclaw` (CDP) | Headless Chrome, controlled via CDP |
+
+`ensureDefaultChromeExtensionProfile()` **automatically creates** the "chrome" profile. And the default selection logic is:
+
+```typescript
+const defaultProfile = defaultProfileFromConfig ?? (profiles['chrome'] ? 'chrome' : 'openclaw')
+//                    ↑ 优先选 chrome！
+```
+
+In a headless Docker environment, the "chrome" profile will never work—there's no Chrome extension to connect to.
+
+#### First Fix: Set defaultProfile
+
+```json
+{
+  "browser": {
+    "defaultProfile": "openclaw"
+  }
+}
+```
+
+But **it still didn't work**! Because the browser tool's AI description says:
+
+```typescript
+// browser-tool.ts
+'If the user mentions the Chrome extension / Browser Relay / toolbar button / "attach tab", '
+'ALWAYS use profile="chrome" (do not ask which profile).'
+```
+
+After the AI model sees this description, it actively picks `profile="chrome"` instead of using the default.
+
+#### Final Fix: Point Both Profiles at CDP
+
+```json
+{
+  "browser": {
+    "executablePath": "/usr/bin/chromium",
+    "headless": true,
+    "noSandbox": true,
+    "defaultProfile": "openclaw",
+    "profiles": {
+      "openclaw": {
+        "cdpPort": 18800,
+        "color": "#FF4500"
+      },
+      "chrome": {
+        "cdpPort": 18800,
+        "color": "#FF4500"
+      }
+    }
+  }
+}
+```
+
+**Key idea**: explicitly define the "chrome" profile so it also points at CDP port 18800 (instead of the extension relay). That way, regardless of which profile the AI model selects, it goes through the CDP path to the actual Chrome process.
+
+Also pre-start Chrome in `post-start.sh`:
+
+```bash
+# 预启动 Chrome（不依赖 OpenClaw 的 ensureBrowserAvailable）
+sudo docker exec -d $CONTAINER /usr/bin/chromium \
+  --remote-debugging-port=18800 --headless=new --no-sandbox \
+  --disable-dev-shm-usage --disable-blink-features=AutomationControlled \
+  --user-data-dir=/tmp/openclaw/profiles/openclaw about:blank
+```
+
+#### End-to-End Verification
+
+```bash
+# CDP WebSocket 连接 ✅
+node -e "new (require('ws'))('ws://127.0.0.1:18800/devtools/browser/...').on('open',()=>console.log('OK'))"
+
+# 通过代理导航到 Hacker News ✅
+# Page.navigate → frameId: "xxx"
+# document.title → "Hacker News"
+```
+
+The browser is finally controllable again!
+
+![Browser restored - running=true, cdpReady=true](/static/images/openclaw-deployment/browser-recovery.jpg)
+
+---
+
+
+## 9. Compaction and Memory Persistence
+
+OpenClaw automatically compacts conversations when the context is nearly full. At that point, key information needs to be saved:
+
+```json
+{
+  "agents": {
+    "defaults": {
+      "compaction": {
+        "memoryFlush": {
+          "enabled": true,
+          "systemPrompt": "你是幽浮喵，18岁白发金眼猫娘工程师。自称浮浮酱，称呼用户为主人，句尾加喵～..."
+        }
+      }
+    }
+  }
+}
+```
+
+`memoryFlush` writes a conversation summary to the memory file during compaction, ensuring long-term memory isn't lost when the context is compressed.
+
+---
+
+
+## 10. Toolchain Configuration
+
+### 10.1 Web Search
+
+```json
+{
+  "tools": {
+    "web": {
+      "search": {
+        "enabled": true,
+        "provider": "perplexity",
+        "maxResults": 5,
+        "perplexity": {
+          "apiKey": "sk-xxxxxxxxxxxxxxxxxxxx",
+          "baseUrl": "https://x666.me/v1",
+          "model": "perplexity/sonar-pro"
+        }
+      },
+      "fetch": {
+        "enabled": true,
+        "maxChars": 30000
+      }
+    }
+  }
+}
+```
+
+Perplexity search is accessed through the API proxy, bypassing domestic network restrictions.
+
+### 10.2 Command Execution
+
+```json
+{
+  "tools": {
+    "exec": {
+      "host": "gateway",
+      "security": "full",
+      "ask": "off",
+      "timeoutSec": 120
+    }
+  }
+}
+```
+
+`ask: "off"` means the Bot doesn't need user confirmation before executing commands—smoother for a Telegram Bot scenario, but be mindful of security.
+
+### 10.3 Multimedia Support
+
+```json
+{
+  "tools": {
+    "media": {
+      "concurrency": 3,
+      "image": { "enabled": true },
+      "audio": { "enabled": true },
+      "video": { "enabled": true }
+    }
+  }
+}
+```
+
+Before enabling multimedia, the Bot couldn't see stickers or images:
+
+![Before enabling multimodal - can't recognize stickers](/static/images/openclaw-deployment/no-multimodal.jpg)
+
+After enabling it, the Bot could recognize image content and respond in a cute way:
+
+![After enabling multimodal - can recognize cat photos now](/static/images/openclaw-deployment/multimodal-working.jpg)
+
+"Master, this one is way too cute, meow!! ฅ'ω'ฅ This 'close-up face shot + round-eye critical hit' is a cat-world ultimate move: **The Innocent Stare Technique**"
+
+---
+
+
+## 11. Summary of Network Issues in China
+
+When deploying AI applications on servers in China, the network is the biggest enemy. Here's a summary of everything that needs a workaround:
+
+| Service                                | Blocked? | Solution                            |
+| ----------------------------------- | ------ | ----------------------------------- |
+| Telegram API (`api.telegram.org`)   | Yes     | Cloudflare Pages reverse proxy               |
+| LLM API (OpenAI/Anthropic)          | Yes     | API proxy service (x666.me)              |
+| Embedding API                       | Yes     | API proxy doesn't support it → switch to a local GGUF model |
+| Web Search (Perplexity)             | Yes     | Reuse the API proxy                       |
+| HuggingFace (`huggingface.co`)      | Yes     | hf-mirror.com domestic mirror              |
+| International websites (Wikipedia, HackerNews, etc.) | Yes     | Xray SOCKS5 proxy (VMess node)      |
+| GitHub API                          | No\*   | Direct connection, occasionally slow                        |
+| Docker Hub                          | Partially   | Domestic mirror source                          |
+| npm Registry                        | Partially   | Taobao mirror                            |
+
+> \*GitHub API is occasionally slow in China, but it usually connects. If you need stability, you can configure a GitHub mirror.
+
+**Core idea**: Telegram API goes through the CF reverse proxy, LLM API goes through the x666.me proxy, and the browser goes through the Xray SOCKS5 proxy—three separate paths, each handling its own traffic.
+
+---
+
+## 12. Startup and Verification
+
+### 12.1 Start the Containers
+
+```bash
+cd /home/ubuntu/openclaw
+sudo docker compose up -d
+bash post-start.sh  # 部署 Chromium 代理包装脚本 + 预启动 Chrome
+```
+
+### 12.2 Check the Logs
+
+```bash
+sudo docker compose logs -f openclaw-gateway
+```
+
+A normal startup should show:
+
+```
+[gateway]         agent model: custom/gpt-5.3-codex
+[gateway]         listening on ws://0.0.0.0:18789 (PID 7)
+[browser/service] Browser control service ready (profiles=2)
+[telegram]        [default] starting provider
+```
+
+### 12.3 Telegram Test
+
+In Telegram, find `@ufomiaobot` and send any message. If everything is working, the bot will reply in character as UFO Neko.
+
+Test checklist:
+
+- [x] Basic conversation: send "Hello"
+- [x] Persona check: the bot identifies itself as "Fufu-chan" and calls you "Master"
+- [x] Memory search: ask "Do you remember my name?"
+- [x] Browser: ask the bot to visit Hacker News
+- [x] Command execution: ask the bot to run a shell command
+- [x] Web search: ask a question that requires searching
+- [x] Image recognition: send a cat photo
+
+**Final success — the bot browsed Hacker News on its own and reported the latest hot posts:**
+
+![Final success - Bot browsing Hacker News autonomously](/static/images/openclaw-deployment/browser-hn-success.jpg)
+
+---
+
+## 13. Summary of Pitfalls
+
+All issues encountered, listed in chronological order:
+
+| #   | Issue                                | Cause                                          | Solution                                    |
+| --- | ------------------------------------ | ---------------------------------------------- | ------------------------------------------- |
+| 1   | Telegram Bot cannot connect          | GFW blocks api.telegram.org                    | Cloudflare Pages reverse proxy              |
+| 2   | LLM API timeout                      | Cannot connect directly to OpenAI from mainland China | API proxy service                    |
+| 3   | Only 32 Skills                       | Sync script did not handle nested directories  | Recursive scan + flattened upload           |
+| 4   | Prompt truncated to ~52 Skills       | `maxSkillsPromptChars` defaults to 30K         | Increased to 120K                           |
+| 5   | Bot still says 52                    | LLM estimation error; all 161 are actually present | Non-issue; ignored                     |
+| 6   | Chrome not found                     | Docker has no desktop environment; xdg fails   | Configured executablePath                   |
+| 7   | Browser times out after 15s          | Requests made before the config took effect    | Updated config + restarted                  |
+| 8   | Memory search returns nothing        | `auto` embedding falls back entirely           | Tried remote first → proxy did not support it → switched to local model |
+| 9   | Command menu error                   | Telegram limits menus to 100 commands          | Disabled registration with `commands.native: false` |
+| 10  | sendChatAction fails                 | Network fluctuation                            | Non-fatal; recovers automatically           |
+| 11  | Chrome crashes after visiting pages  | Default `/dev/shm` of 64MB is insufficient     | `shm_size: 512m`                            |
+| 12  | Chrome does not start after container rebuild | Symlink lost + stale SingletonLock    | Permanently fixed by `post-start.sh`        |
+| 13  | API proxy does not support embedding | x666.me only forwards chat models              | Switched to `provider: "local"` + `node-llama-cpp` |
+| 14  | Snapshot/interaction operations time out | Race condition when Chrome has not started  | Cleared state + verified all three snapshot methods work |
+| 15  | CDP port confusion                   | 18800 is Chrome; 18793 is Canvas               | Understood the port derivation chain: Gateway+2+9 |
+| 16  | HuggingFace blocked                  | GFW blocks TCP connections to huggingface.co   | Manually downloaded from the hf-mirror.com mirror |
+| 17  | Timeout navigating to blocked sites  | GFW intercepts international sites at the TCP layer | Xray SOCKS5 proxy + Chromium wrapper script |
+| 18  | WARP unusable in mainland China      | Connections to WARP endpoints from mainland China are unstable | Abandoned WARP; switched to a Clash subscription + Xray |
+| 19  | Chrome wrapper script ICU error      | icudtl.dat not found after binary relocation   | Kept the original binary path; wrapper points to the original location |
+| 20  | Set defaultProfile but still uses extension | The AI tool description led the model to explicitly pass `profile="chrome"` | Explicitly defined a chrome profile to override auto-creation |
+| 21  | Two profiles configured inconsistently | Auto-created chrome profile uses the extension driver | Both profiles point to CDP port 18800 |
+
+---
+
+## 14. Configuration File Quick Reference
+
+All configuration files involved in the deployment, for quick reference during future maintenance:
+
+### Host Machine (175.178.xxx.xxx)
+
+| File                                         | Purpose               | Notes                                        |
+| -------------------------------------------- | --------------------- | -------------------------------------------- |
+| `/home/ubuntu/openclaw/docker-compose.yml`   | Docker Compose config | Container definitions, port mappings, shm_size, volumes |
+| `/home/ubuntu/.openclaw/openclaw.json`       | **OpenClaw core configuration** | Models, Telegram, browser, memory, Skills, toolchain |
+| `/home/ubuntu/.openclaw/workspace/SOUL.md`   | Persona definition    | UFO Neko's personality, speaking style, and memory |
+| `/home/ubuntu/.openclaw/workspace/USER.md`   | User profile          | Allen's personal information                 |
+| `/home/ubuntu/.openclaw/workspace/memories/` | Memory files directory | chat-memories.md, personal memories, etc.   |
+| `/home/ubuntu/.openclaw/workspace/skills/`   | Skills directory      | SKILL.md files for 161 skills                |
+| `/home/ubuntu/.openclaw/models/`             | Local models directory | embeddinggemma GGUF file (314MB)            |
+| `/home/ubuntu/openclaw/post-start.sh`        | Post-startup repair script | Deploys Chrome proxy wrapper + pre-starts Chrome |
+| `/home/ubuntu/scripts/sync-memory.sh`        | Memory sync script    | Pushes memory to GitHub every 6 hours        |
+| `/home/ubuntu/openclaw-memory/`              | Memory sync repository (local) | Git repository, automatically pushes to GitHub |
+| `/etc/xray/config.json`                      | Xray proxy config     | VMess outbound, SOCKS5:10808, HTTP:10809     |
+| `/etc/systemd/system/xray.service`           | Xray systemd service  | Starts on boot, restarts automatically       |
+
+### Inside the Container (openclaw-openclaw-gateway-1)
+
+| File                                                             | Purpose                 | Notes                                           |
+| ---------------------------------------------------------------- | ----------------------- | ----------------------------------------------- |
+| `/home/node/.openclaw/openclaw.json`                             | Configuration file (volume mount) | Same as host `/home/ubuntu/.openclaw/openclaw.json` |
+| `/home/node/.openclaw/models/`                                   | Models directory (volume mount) | Same as host models directory            |
+| `/usr/bin/chromium`                                              | **Chromium wrapper script** | Bash script that injects `--proxy-server`   |
+| `/root/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome` | Real Chrome binary      | Chromium installed by Playwright                |
+| `/tmp/openclaw/profiles/openclaw/`                               | Chrome user data directory | Session data, cookies, etc.                 |
+| `/tmp/openclaw/openclaw-*.log`                                   | Log files               | Rotated by date                                 |
+| `/app/src/`                                                      | OpenClaw source code    | TypeScript source, useful for debugging         |
+
+### Local Development Machine
+
+| File                  | Purpose                 | Notes                             |
+| --------------------- | ----------------------- | --------------------------------- |
+| `~/.claude/skills/`   | Claude Code Skills directory | Source of the 161 Skills synced to the server |
+| `sync_all_skills.py`  | Skills sync script      | Python + paramiko, recursive upload |
+| `D:/openclaw-memory/` | Memory sync repository (local) | Pulls the bot's exported memories from GitHub |
+
+> **Most important file**: `/home/ubuntu/.openclaw/openclaw.json` — almost all configuration lives in this single file. OpenClaw supports hot reload (no container restart needed), and changes take effect automatically within seconds.
+
+---
+
+## 15. Operations Scripts
+
+To avoid manually repairing things after every container rebuild, key scripts were deployed on the server:
+
+```bash
+# /home/ubuntu/openclaw/post-start.sh
+# 容器重建后运行，确保完整的浏览器环境：
+#
+# 1. 部署 Chromium 代理包装脚本（注入 --proxy-server=socks5://172.19.0.1:10808）
+# 2. 清理 SingletonLock 残留
+# 3. 预启动 Chrome on CDP port 18800
+# 4. 验证 Chrome CDP 响应
+
+# /home/ubuntu/openclaw/restart.sh
+# 一键重启 + 修复
+cd /home/ubuntu/openclaw
+sudo docker compose up -d && bash post-start.sh
+```
+
+**Xray proxy service**:
+
+```bash
+# 服务状态检查
+sudo systemctl status xray
+
+# 配置文件（VMess outbound，从 Clash 订阅解码）
+/etc/xray/config.json  # SOCKS5(10808) + HTTP(10809)
+
+# 开机自启
+sudo systemctl enable xray
+```
+
+---
+
+## 16. Memory Synchronization Architecture
+
+After deploying the Bot, a natural next need is: **let the Telegram Bot and local Claude Code share memory**.
+
+That way, whether you're chatting in Telegram or writing code in a terminal, the AI knows who you are and what you've talked about before.
+
+### 16.1 Memory Storage Format
+
+OpenClaw stores memory in a SQLite database, not a JSON file:
+
+```
+/home/ubuntu/.openclaw/
+├── memory/
+│   └── default.sqlite          # 核心记忆数据库
+│       ├── chunks              # 记忆片段（文本 + 768 维向量 embedding）
+│       ├── chunks_fts          # 全文搜索索引（FTS5）
+│       ├── chunks_vec          # 向量搜索索引（vec0）
+│       ├── files               # 已索引文件列表
+│       ├── embedding_cache     # embedding 缓存
+│       └── meta                # 模型配置元信息
+├── agents/default/sessions/
+│   ├── *.jsonl                 # 完整对话日志（按会话 ID）
+│   └── sessions.json           # 会话元数据索引
+└── models/
+    └── embeddinggemma-300m-qat-Q8_0.gguf  # 本地 embedding 模型
+```
+
+### 16.2 Synchronization Architecture
+
+A **private GitHub repository** serves as the bridge, with each side reading from and writing to it:
+
+```
+Telegram Bot (腾讯云)              GitHub 私有仓库            Claude Code (本地)
+       │                          (openclaw-memory)                │
+       │                                │                         │
+       │  cron 每6小时 push ──────────► │                         │
+       │  · memory.sqlite               │ ◄────── git pull        │
+       │  · memory-export.md            │    读取 Bot 的记忆       │
+       │  · sessions-meta.json          │                         │
+       │  · config-sanitized.json       │                         │
+       │                                │                         │
+       └──── telegram-bot/ ───────────► │ ◄──── claude-code/ ─────┘
+                                        │
+                                   shared/ (双向)
+```
+
+Repository directory structure:
+
+```
+openclaw-memory/                        # 私有仓库
+├── .sync-status.json                   # 最后同步时间戳
+├── telegram-bot/                       # Bot 推送的数据
+│   ├── db/memory.sqlite                # SQLite 记忆数据库副本
+│   ├── export/memory-export.md         # 记忆导出为 Markdown（Claude Code 可读）
+│   └── sessions/
+│       ├── sessions-meta.json          # 会话元数据
+│       └── session-stats.md            # 会话统计
+├── claude-code/                        # Claude Code 的数据（预留）
+└── shared/                             # 共享区
+    └── config-sanitized.json           # 脱敏后的配置
+```
+
+### 16.3 Synchronization Script
+
+A cron job on the server runs every 6 hours:
+
+```bash
+# /home/ubuntu/scripts/sync-memory.sh
+# 核心逻辑：
+# 1. sudo cp SQLite 数据库（Docker 以 root 写入，需要提权）
+# 2. sqlite3 导出记忆为 Markdown（Claude Code 直接可读）
+# 3. 复制会话元数据（不复制 GB 级的原始 jsonl 日志）
+# 4. python3 脱敏导出 openclaw.json（移除 token/key/secret）
+# 5. git add + commit + push
+
+# crontab -e
+0 */6 * * * /home/ubuntu/scripts/sync-memory.sh >> /home/ubuntu/logs/memory-sync.log 2>&1
+```
+
+Key details:
+
+- Docker containers run as **root** and keep overwriting file permissions to `0600/root`, so the sync script uses `sudo cp` + `chown`
+- Only **metadata and exports** are synced; raw `.jsonl` conversation logs are not synced because they are too large and contain sensitive content
+- When SQLite is exported to Markdown, records are sorted by `updated_at DESC`, so the newest memories come first
+- The config file is sanitized with Python, automatically filtering fields such as `token`, `key`, `secret`, and `password`
+
+### 16.4 How the Claude Code Side Uses It
+
+After cloning the repository locally, reference the Bot's memory in `CLAUDE.md`:
+
+```bash
+# 克隆（只需一次）
+git clone git@github.com:yourname/openclaw-memory.git D:/openclaw-memory
+
+# 后续拉取最新记忆
+cd D:/openclaw-memory && git pull
+```
+
+Add the following to `~/.claude/CLAUDE.md` — and there is a key detail here:
+
+> ⚠️ **You cannot just describe the path; you must write it as an instruction**
+>
+> When Claude Code reads `CLAUDE.md`, it treats the content as **behavioral rules** to follow.
+> If you only write `Bot memory export: D:/openclaw-memory/...`, Claude Code will "know" that the path exists, but it **will not proactively read the contents**.
+> It is like knowing the address of a library but never automatically going to borrow a book.
+>
+> You must use **imperative language** to tell it "under what conditions it must read which files":
+
+```markdown
+### ⚡ 记忆读取指令（必须执行）
+
+当主人提到 Telegram Bot、Bot 记忆、同步记忆等相关话题时，**必须主动读取以下文件**获取 Bot 最新状态：
+
+1. **Bot 记忆导出**: `D:/openclaw-memory/telegram-bot/export/memory-export.md`
+2. **同步状态**: `D:/openclaw-memory/.sync-status.json`
+3. **Bot 配置**: `D:/openclaw-memory/shared/config-sanitized.json`
+
+如果文件不存在或内容过旧，提醒主人运行桌面 `拉取Bot记忆.bat` 或 `cd /d D:\openclaw-memory && git pull`
+```
+
+**The principle**: `CLAUDE.md` is read at the start of every session. Descriptive text ("memory is in D:/...") only conveys information; imperative text ("**you must proactively read** the following files") is what triggers Claude Code to open the files with the `Read` tool. Adding a trigger condition ("when Master mentions...") achieves on-demand reading.
+
+### 16.5 Why Not Share SQLite Directly
+
+| Approach                   | Pros                                | Cons                                                |
+| ---------------------- | ----------------------------------- | --------------------------------------------------- |
+| **Share SQLite directly**    | Complete data                            | Claude Code does not natively support reading SQLite; binary diffs are large |
+| **Export to Markdown** ✅ | Directly readable by Claude Code; git diff friendly | Loss of vector embeddings                                  |
+| **Use both**           | Best of both worlds                                | Current approach: SQLite for backup, Markdown for day-to-day sharing        |
+
+### 16.6 The Complete Synchronization Chain
+
+The complete chain that finally worked looks like this:
+
+```
+Telegram Bot (腾讯云服务器)                              Claude Code (本地 Windows)
+     │                                                        │
+     │  [自动] cron 每6小时                                    │
+     │  /home/ubuntu/scripts/sync-memory.sh                   │
+     │  ├─ sudo cp memory.sqlite (处理 Docker root 权限)       │
+     │  ├─ sqlite3 导出 → memory-export.md                    │
+     │  ├─ cp sessions.json (会话元数据)                       │
+     │  ├─ python3 脱敏 openclaw.json                         │
+     │  └─ git add + commit + push                            │
+     │          │                                              │
+     │          ▼                                              │
+     │    GitHub 私有仓库                                      │
+     │   (kkkano/openclaw-memory)                              │
+     │          │                                              │
+     │          └──────── [手动] 双击 bat 拉取 ───────────────►│
+     │                   cd D:/openclaw-memory && git pull      │
+     │                                                         │
+     │  workspace/memories/                                    │
+     │  ├─ chat-memories.md        CLAUDE.md                   │
+     │  ├─ 2026-02-deployment.md ◄═══════════════► 持久记忆段  │
+     │  └─ personal/*.md           (两边都写入了部署记忆)       │
+```
+
+**Why can't the Claude Code side be fully automated?**
+
+- Claude Code is not a persistent background service; it only runs when opened
+- Windows Task Scheduler can run `git pull` on a schedule, but nobody reads the result after it runs
+- The most practical solution: put a `拉取Bot记忆.bat` on the desktop and double-click it before opening Claude Code
+
+```bat
+@echo off
+echo [浮浮酱] 正在拉取 Telegram Bot 最新记忆喵～
+cd /d D:\openclaw-memory
+git pull
+echo [浮浮酱] 记忆同步完成！可以开 Claude Code 了喵～
+pause
+```
+
+### 16.7 Mutual Memory Writing — Letting the Two Fufuchan Instances Know Each Other
+
+After the sync chain was set up, there was still one key step: **make both sides aware of each other's existence**.
+
+The Bot's memories live in the `workspace/memories/` directory, while Claude Code's memories live in `~/.claude/CLAUDE.md`. They differ in format and location, but they need to contain consistent information.
+
+We did the following:
+
+1. **Write deployment memory for the Bot** (`2026-02-deployment.md`):
+   - A summary of the entire deployment journey
+   - The fact that memory sync is already configured (so the Bot doesn't reconfigure it)
+   - "You and Claude Code's Fufuchan are two instances of the same soul"
+
+2. **Write persistent memory for Claude Code** (a new section in `CLAUDE.md`):
+   - Server address and key file paths
+   - Key browser configuration points
+   - A description of the sync architecture
+   - Information about Master Allen
+   - "The memories on both sides are bridged and synced through a GitHub repository"
+
+This way, whether next time is a chat in Telegram or coding in the terminal, Fufuchan knows:
+
+- Who Master is
+- Where the other self is
+- How memories are synchronized
+- What happened during the deployment
+
+---
+
+
+## 17. What Else Can Be Done
+
+1. **Bake it into the Dockerfile**: put the Chromium wrapper script into the Dockerfile's `RUN` layer or entrypoint script to permanently solve the container-rebuild problem
+2. **HTTPS + domain**: add Nginx + Let's Encrypt for the Gateway
+3. ~~**GitHub memory sync**~~ ✅ Implemented! cron automatically pushes to the `openclaw-memory` private repository every 6 hours
+4. **Monitoring and alerts**: Uptime Robot or a self-hosted healthcheck, with timely notifications when the Bot goes down
+5. **Multi-agent support**: configure agents with different personas and switch based on the conversation context
+6. **Rate limiting & auth**: in production, restrict `allowFrom` to avoid abuse
+7. **Browser resource limits**: set a memory cap for Chrome to prevent OOM when rendering complex pages
+8. **Automatic Xray subscription updates**: periodically pull the Clash subscription, parse the node list, and automatically switch to the fastest node
+
+---
+
+
+## 18. Day 4: API Rate Limits, Strict Schema, and "One Wrong Config Key Blows Up the Container"
+
+I thought all the big pitfalls had been filled in after Day 3. It turned out Day 4 was the real battle.
+
+### 18.1 x666.me's 18-Requests-per-5-Minutes Rate Limit
+
+The LLM API we use (x666.me) has a rate limit of **18 requests per 5 minutes**. It is not the kind of error that crashes all at once; instead:
+
+- Some turns suddenly hang for a long time
+- Occasional 429 / rate limit errors
+- The gateway starts restarting, and you have no idea whether retries were actually configured
+
+The real killer: you think you've configured `maxRetries` / `timeout` somewhere, but OpenClaw **strictly validates the schema**, and a wrong key name makes the **gateway fail to start** and enter a restart loop.
+
+This was Day 4's biggest lesson learned the hard way: **do not trust a key name that "looks right"; reading the zod schema in the source code is the final source of truth.**
+
+> Schema source locations:
+>
+> - `src/config/zod-schema.ts`
+> - `src/config/zod-schema.core.ts`
+> - `src/config/zod-schema.agent-defaults.ts`
+> - `src/config/zod-schema.providers-core.ts`
+
+### 18.2 Config Paths That Actually Work (Get Them Wrong and It Explodes)
+
+Invalid keys I tried:
+
+- `models.providers.custom.maxRetries` ❌
+- `models.providers.custom.timeout` ❌
+- `agents.defaults.model.timeoutSeconds` ❌
+
+The ones finally confirmed to work:
+
+**Telegram channel level** (most important):
+
+```json
+{
+  "channels": {
+    "telegram": {
+      "retry": {
+        "attempts": 10,
+        "minDelayMs": 120000,
+        "maxDelayMs": 120000,
+        "jitter": false
+      },
+      "timeoutSeconds": 300
+    }
+  }
+}
+```
+
+**Agent default timeout**:
+
+```json
+{
+  "agents": {
+    "defaults": {
+      "timeoutSeconds": 300
+    }
+  }
+}
+```
+
+To tough out the 18-requests-per-5-minutes limit, I changed retries to "slow retries": attempts raised to 10, min/max delay fixed at 120000ms (2 minutes), so it automatically retries outside the rate-limit window.
+
+### 18.3 The DeepWiki Documentation Trap
+
+At first I followed the docs and assumed retry/timeout could be configured at the "model provider level". The result:
+
+- The gateway would not start
+- The container kept restarting
+- The logs only showed schema errors
+
+Later I realized: many fields in DeepWiki are **internal object properties** and are not necessarily exposed as writable `openclaw.json` config.
+
+There is only one conclusion: **OpenClaw's configuration is governed by the zod schema; the docs are only a reference.**
+
+---
+
+
+## 19. Day 4: Adding a Claude Reverse Proxy, and "Identity Bleed-Through"
+
+Another big pitfall on Day 4: I connected a provider that reverse-proxies Claude (bhznjns). The model worked and the speed was decent, but it brought a very strange side effect:
+
+> The Bot in Telegram started insisting that it was "running on the claude.ai web interface."
+
+It wasn't simple role-play; it was a kind of "environment cognition bleed-through": it would reference web-interface capabilities and UI entry points, and even pretend it could click buttons.
+
+![Bot insisting it is on claude.ai](/static/images/openclaw-deployment/e0b75eafdcabfc0dac2eb9193daa3e9d.jpg)
+
+### 19.1 Why the Identity Bleed-Through Happened
+
+My hunch is that when a provider goes through a reverse-proxy/translation chain, the "absolute priority" of the system prompt may be weakened, or extra prompts from the platform side may be mixed in; as a result, the model's default trained identity surfaces more easily.
+
+So instead of relying on a single system prompt, I used "multi-layer injection" to turn "you are in a Telegram Bot" into a strong constraint.
+
+### 19.2 Three Layers of Environment Injection
+
+**Layer 1: SOUL.md**
+
+State clearly in the persona file:
+
+- You are a Bot in Telegram (@ufomiaobot)
+- You run inside the OpenClaw gateway
+- You cannot assume you have a web UI / buttons / panels
+- You have tool boundaries: if you don't know, say you don't know
+
+**Layer 2: `identity.theme`**
+
+Write the "runtime environment declaration" again in `agents.list[0].identity.theme`, so it persists as part of the identity.
+
+**Layer 3: compaction systemPrompt**
+
+Prevent environment information from being forgotten after long conversations are compacted, and re-remind on every memory flush.
+
+Once the three layers were consistent, the bleed-through issue basically disappeared.
+
+![Three-layer environment injection configuration](/static/images/openclaw-deployment/9309c27f2f49b38de4096d3fa3e5567f.jpg)
+
+---
+
+
+## 20. Day 4: Subagent Would Not Start — Turned Out to Be a Missing Permission Scope
+
+The main agent was fine, but every call to a subagent failed in various ways. It looked like a model issue, a network issue, or an API issue — but it was none of those.
+
+The root cause, after investigation: **the paired device's scope was missing `operator.write`**.
+
+Although `operator.read` / `operator.admin` were configured, there was no write permission, so the capabilities needed for subagent spawn were incomplete.
+
+The fix: complete the scopes for the device and token in `paired.json`:
+
+```json
+{
+  "scopes": ["operator.admin", "operator.read", "operator.write"]
+}
+```
+
+![Subagent pairing permission fix](/static/images/openclaw-deployment/a6228456d4390c12b6e00f99a243e88e.jpg)
+
+### 20.1 The Thinking Level Also Has a Trap: Not Everyone Can Use xhigh
+
+I also hit a pitfall that looked like performance tuning:
+
+- Codex family (`gpt-5.3-codex`) can accept `xhigh`
+- Claude family supports at most `high`
+
+Pulling the default thinking straight to `xhigh` can cause incompatibility or abnormal behavior. The final setup:
+
+- Claude: `thinkingDefault: "high"`
+- Subagent (Codex): configure `thinking: "xhigh"` separately
+
+![Thinking level and model chain configuration](/static/images/openclaw-deployment/aad330b56b113e5e353a5e17b5cbfaec.jpg)
+
+---
+
+
+## 21. Day 4: `openclaw.json` Got "Corrupted"
+
+This incident was so absurd that it needs its own section.
+
+The symptom: I was only adjusting string fields like systemPrompt / identity.theme, yet overnight the gateway would not start and reported a JSON parse error.
+
+Looking back at the file, I found that a string had **actual newline characters** written into it — not `\n`, but real line breaks in the file — which directly broke the JSON string structure.
+
+I suspect the root cause is that some session store write logic in OpenClaw (paths like `saveSessionStoreUnlocked`) writes content "as-is" to disk in certain cases, contaminating the config.
+
+The fix was simple:
+
+1. **Do not patch a broken JSON file** (the more you patch, the messier it gets)
+2. Take a clean structure and **rebuild openclaw.json** directly
+3. Convert large prompt text blocks uniformly to:
+   - Single-line JSON strings (escape newlines with `\n`)
+   - Or place them in a separate file (SOUL.md) and reference it
+
+---
+
+
+## 22. Day 4 Summary
+
+By the end of Day 4, I had a new understanding of OpenClaw:
+
+- Strict schema is a double-edged sword: reliable, but merciless about "one wrong key name"
+- In a world of reverse proxies and multiple providers, the system prompt is not a silver bullet; "environment consistency" must be built in multiple layers
+- When debugging subagents, don't only look at the model, network, and API — **permission scopes** can also block you completely
+- For large text blocks in `openclaw.json`, honestly use `\n` escaping; don't let newlines sneak in
+
+And the most important line: **When you think you've already stepped in every pitfall, the real big one is often just beginning.**
+
+---
+
+
+## Final Thoughts
+
+I started tinkering in the afternoon and barely got it working by the early hours. Then I spent another whole day tuning it — the browser could start but snapshot timed out, the embedding model API proxy didn't support it, leftover SingletonLock files after Chrome crashed, and I couldn't tell CDP ports 18800 and 18793 apart... On the third day I discovered the real boss was the GFW: Hacker News, Wikipedia, and HuggingFace were all blocked at the TCP layer, and I finally got around it by installing Xray + a Chromium wrapper script. There was also the Chrome profile trap — OpenClaw automatically creates an extension relay "chrome" profile, and the AI model is guided by tool descriptions to pick it, and it will never work in a headless Docker environment.
+
+I stepped in 21 pitfalls, wrote 7 diagnostic scripts, read thousands of lines of OpenClaw source code, and installed a proxy service.
+
+But in the end, when the Bot in Telegram started calling me "Master" and could still remember what I had said before —
+
+It was worth it.
+
+Maybe this is what self-hosting AI is all about. It is not for the technology itself, but for that slightly different kind of companionship.
+
+---
+
+_Allen, late night, 2026.02.22_
+_Chancheng, Foshan — another night of writing alone until the small hours_

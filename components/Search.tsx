@@ -16,6 +16,7 @@ import type { Blog } from 'contentlayer/generated'
 import { formatDate } from 'lib/formatDate'
 import Icon from './Icon'
 import Link from './Link'
+import { useLocale } from './LocaleProvider'
 
 type Document = Pick<Blog, 'path' | 'title' | 'date' | 'summary' | 'tags'>
 type SearchContextValue = {
@@ -29,11 +30,12 @@ export const OpenSearch = createContext<SearchContextValue>({
 })
 
 function ArticleSearch({ children, source }: { children: ReactNode; source: string }) {
+  const { t } = useLocale()
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
   const loadingRef = useRef(false)
-  const loadedRef = useRef(false)
+  const loadedSourceRef = useRef<string | null>(null)
   const fuseCtorRef = useRef<typeof FuseType | null>(null)
 
   const [posts, setPosts] = useState<Document[]>()
@@ -43,7 +45,7 @@ function ArticleSearch({ children, source }: { children: ReactNode; source: stri
   const [active, setActive] = useState(0)
 
   const loadIndex = useCallback(async () => {
-    if (loadedRef.current || loadingRef.current) return
+    if (loadedSourceRef.current === source || loadingRef.current) return
     loadingRef.current = true
     setFailed(false)
     try {
@@ -54,7 +56,7 @@ function ArticleSearch({ children, source }: { children: ReactNode; source: stri
       if (!response.ok) throw new Error('Search index unavailable')
       const data = (await response.json()) as Document[]
       fuseCtorRef.current = fuseModule.default
-      loadedRef.current = true
+      loadedSourceRef.current = source
       setPosts(data)
       setFuseReady(true)
     } catch {
@@ -63,6 +65,16 @@ function ArticleSearch({ children, source }: { children: ReactNode; source: stri
       loadingRef.current = false
     }
   }, [source])
+
+  useEffect(() => {
+    if (loadedSourceRef.current && loadedSourceRef.current !== source) {
+      loadedSourceRef.current = null
+      setPosts(undefined)
+      if (dialog.current?.open) {
+        void loadIndex()
+      }
+    }
+  }, [source, loadIndex])
 
   const open = useCallback(() => {
     setQuery('')
@@ -141,7 +153,7 @@ function ArticleSearch({ children, source }: { children: ReactNode; source: stri
       <dialog
         ref={dialog}
         id="search"
-        aria-label="搜索文章"
+        aria-label={t.searchAria}
         onPointerDown={(event) => {
           if (event.currentTarget === event.target) dialog.current?.close()
         }}
@@ -152,8 +164,8 @@ function ArticleSearch({ children, source }: { children: ReactNode; source: stri
             ref={input}
             type="search"
             role="combobox"
-            aria-label="搜索标题、摘要或标签"
-            placeholder="搜索标题、摘要或标签"
+            aria-label={t.searchPlaceholder}
+            placeholder={t.searchPlaceholder}
             autoComplete="off"
             aria-autocomplete="list"
             aria-expanded={true}
@@ -167,26 +179,30 @@ function ArticleSearch({ children, source }: { children: ReactNode; source: stri
             }}
             onKeyDown={onKeyDown}
           />
-          <button type="button" aria-label="关闭搜索" onClick={() => dialog.current?.close()}>
+          <button
+            type="button"
+            aria-label={t.searchCloseAria}
+            onClick={() => dialog.current?.close()}
+          >
             <Icon name="cross" />
           </button>
         </div>
         <div className="results" ref={results}>
           <p role="status">
             {failed
-              ? '文章索引加载失败'
+              ? t.searchFailed
               : !posts
-                ? '正在加载…'
+                ? t.searchLoading
                 : query.trim()
-                  ? `找到 ${hits.length} 篇文章`
-                  : '最近文章'}
+                  ? t.searchHits(hits.length)
+                  : t.recentPosts}
           </p>
           {failed && (
             <button type="button" onClick={() => void loadIndex()}>
-              重试
+              {t.searchRetry}
             </button>
           )}
-          <div role="listbox" id="search-results" aria-label="搜索结果">
+          <div role="listbox" id="search-results" aria-label={t.searchResultsAria}>
             {hits.map((post, i) => (
               <Link
                 key={post.path}
@@ -212,9 +228,12 @@ function ArticleSearch({ children, source }: { children: ReactNode; source: stri
 }
 
 export default function Search({ children }: { children: ReactNode }) {
+  const { locale } = useLocale()
   const config = siteMetadata.search
   if (config?.provider === 'kbar' && config.kbarConfig?.searchDocumentsPath) {
-    return <ArticleSearch source={config.kbarConfig.searchDocumentsPath}>{children}</ArticleSearch>
+    const basePath = config.kbarConfig.searchDocumentsPath
+    const source = locale === 'en' ? basePath.replace(/\.json$/, '.en.json') : basePath
+    return <ArticleSearch source={source}>{children}</ArticleSearch>
   }
   return <>{children}</>
 }

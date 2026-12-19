@@ -1,0 +1,476 @@
+---
+title: 'K-means Clustering: From Theory to Image Compression'
+date: '2025-04-20'
+tags:
+  - Machine Learning
+  - Clustering
+  - Image Processing
+  - K-means
+  - Python
+  - Unsupervised Learning
+draft: false
+summary: >-
+  In this post, we take a deep dive into the K-means clustering algorithm,
+  exploring how it groups data and applying it to image compression by reducing
+  the number of colors in an image.
+authors:
+  - allen
+sourceHash: 2c1587216737099a
+---
+In this blog post, we'll implement the K-means algorithm from scratch, explore how it groups data into clusters, and apply it to image compression — reducing the number of colors in a color image from thousands down to just 16.
+
+
+## Table of Contents
+
+- [1 - Implementing the K-means Algorithm](#1)
+  - [1.1 Finding the Closest Centroids](#1.1)
+    - [Exercise 1: Implement `find_closest_centroids`](#ex01)
+  - [1.2 Computing the Centroid Means](#1.2)
+    - [Exercise 2: Implement `compute_centroids`](#ex02)
+- [2 - Running K-means on a Sample Dataset](#2)
+- [3 - Random Initialization of Centroids](#3)
+- [4 - Image Compression with K-means](#4)
+  - [4.1 The Image Dataset](#4.1)
+  - [4.2 Applying K-means to Image Pixels](#4.2)
+  - [4.3 Compressing the Image](#4.3)
+
+---
+
+<a name="1"></a>
+
+## 1 - Implementing the K-means Algorithm
+
+K-means is an unsupervised learning algorithm that automatically groups similar data points into clusters. Imagine you have a pile of loose beads and want to sort them into a few heaps by color or size — that's essentially how K-means works! More specifically, its workflow is:
+
+- Randomly guess the initial cluster centers (called _centroids_).
+- Repeatedly perform two steps until the centroids stabilize:
+  1. Assign each data point to the centroid closest to it.
+  2. Based on the assigned points, update each centroid's position to the mean position of those points.
+
+### K-means Pseudocode
+
+```python
+# Initialize centroids
+centroids = kMeans_init_centroids(X, K)
+
+# Loop a fixed number of times
+for iter in range(iterations):
+    # Step 1: Assign data points to the closest centroid
+    idx = find_closest_centroids(X, centroids)
+    # Step 2: Update centroid positions based on the assignments
+    centroids = compute_centroids(X, idx, K)
+```
+
+We'll implement this algorithm in two parts: finding the closest centroids and updating the centroid positions.
+
+<a name="1.1"></a>
+### 1.1 Finding the Closest Centroids
+
+In the _cluster assignment_ phase, the K-means algorithm finds the centroid closest to each data point and records its index.
+
+<a name="ex01"></a>
+#### Exercise 1: Implement `find_closest_centroids`
+
+We need to implement the following:
+
+- **Input:** the data matrix `X` (shape `(m, n)`, where `m` is the number of data points and `n` is the number of features) and the centroid matrix `centroids` (shape `(K, n)`, where `K` is the number of clusters).
+- **Output:** an array `idx` (shape `(m,)`) recording the index of the nearest centroid for each data point (0 to `K-1`).
+
+For each data point $x^{(i)}$, we find the centroid $\mu_j$ that minimizes its distance:
+
+- Distance is defined as the squared Euclidean distance: $\| x^{(i)} - \mu_j \|^2$
+
+Here's the code:
+
+```python
+import numpy as np
+
+def find_closest_centroids(X, centroids):
+    """
+    Assign each data point to its closest centroid.
+
+    Args:
+        X (ndarray): Shape (m, n), data points
+        centroids (ndarray): Shape (K, n), centroids
+
+    Returns:
+        idx (array_like): Shape (m,), index of the closest centroid for each data point
+    """
+    K = centroids.shape[0]
+    idx = np.zeros(X.shape[0], dtype=int)
+
+    for i in range(X.shape[0]):
+        distances = []
+        for j in range(K):
+            # Compute the Euclidean distance from data point X[i] to centroid j
+            norm_ij = np.linalg.norm(X[i] - centroids[j])
+            distances.append(norm_ij)
+        # Choose the index of the centroid with the smallest distance
+        idx[i] = np.argmin(distances)
+
+    return idx
+```
+
+**Code walkthrough:**
+
+- `np.linalg.norm(X[i] - centroids[j])` computes the Euclidean distance between the point and the centroid.
+- `np.argmin(distances)` returns the index of the centroid corresponding to the minimum distance.
+- The loop iterates over each data point, ensuring every point is assigned correctly.
+
+**Test code:**
+For an intuitive understanding, suppose we have a small dataset:
+
+```python
+# Sample data (2D points)
+X = np.array([[1.8, 4.6], [5.6, 4.8], [6.3, 3.3], [2.9, 4.6], [3.2, 4.9]])
+initial_centroids = np.array([[3, 3], [6, 2], [8, 5]])
+idx = find_closest_centroids(X, initial_centroids)
+print("Closest centroid indices for the first three data points:", idx[:3])
+```
+
+**Expected output:**
+
+```
+Closest centroid indices for the first three data points: [0 2 1]
+```
+
+This means the first point is assigned to centroid 0, the second to centroid 2, and the third to centroid 1.
+
+---
+
+<a name="1.2"></a>
+### 1.2 Computing the Centroid Means
+
+In the _centroid update_ phase, we recompute each centroid's position based on the assignments, taking the average of all points assigned to that centroid.
+
+<a name="ex02"></a>
+#### Exercise 2: Implement `compute_centroids`
+
+Task:
+
+- **Input:** the data `X`, the assignment indices `idx`, and the number of clusters `K`.
+- **Output:** the updated centroid matrix (shape `(K, n)`).
+
+For each centroid $\mu_k$, the update formula is:
+
+- Take the average of all points assigned to cluster \(k\): $\mu_k = \frac{1}{|C_k|} \sum_{i \in C_k} x^{(i)}$
+
+Implementation code:
+
+```python
+def compute_centroids(X, idx, K):
+    """
+    Update centroid positions based on the assignments.
+
+    Args:
+        X (ndarray): Shape (m, n), data points
+        idx (ndarray): Shape (m,), centroid assignment indices
+        K (int): Number of clusters
+
+    Returns:
+        centroids (ndarray): Shape (K, n), updated centroids
+    """
+    m, n = X.shape
+    centroids = np.zeros((K, n))
+
+    for k in range(K):
+        # Get all points assigned to cluster k
+        points = X[idx == k]
+        # Compute the mean of these points
+        centroids[k] = np.mean(points, axis=0)
+
+    return centroids
+```
+
+**Code walkthrough:**
+
+- `X[idx == k]` filters out the data points assigned to cluster `k`.
+- `np.mean(points, axis=0)` computes the mean along the feature dimension, yielding the new centroid position.
+- If a cluster is empty (no points assigned), `np.mean` returns `NaN`, which needs to be handled in practice (we assume well-behaved data here).
+
+**Test code:**
+Using the sample data and assignments from before:
+
+```python
+K = 3
+centroids = compute_centroids(X, idx, K)
+print("Updated centroids:", centroids)
+```
+
+**Expected output (based on the full dataset):**
+
+```
+Updated centroids: [[2.42830111 3.15792418]
+                 [5.81350331 2.63365645]
+                 [7.11938687 3.6166844 ]]
+```
+
+This means each centroid has moved to the center of its cluster.
+
+---
+
+<a name="2"></a>
+
+## 2 - Running K-means on a Sample Dataset
+
+Now we'll combine the two functions, run K-means on a simple 2D dataset, and visualize the clustering process.
+
+Here is the complete function for running K-means:
+
+```python
+import matplotlib.pyplot as plt
+
+def run_kMeans(X, initial_centroids, max_iters=10, plot_progress=False):
+    """
+    Run the K-means algorithm on dataset X.
+
+    Args:
+        X (ndarray): Shape (m, n), data points
+        initial_centroids (ndarray): Shape (K, n), initial centroids
+        max_iters (int): Maximum number of iterations
+        plot_progress (bool): Whether to visualize the process
+
+    Returns:
+        centroids (ndarray): Final centroids
+        idx (ndarray): Data point assignments
+    """
+    m, n = X.shape
+    K = initial_centroids.shape[0]
+    centroids = initial_centroids
+    idx = np.zeros(m)
+
+    for i in range(max_iters):
+        print(f"K-means iteration {i}/{max_iters-1}")
+        idx = find_closest_centroids(X, centroids)
+        if plot_progress:
+            plt.scatter(X[:, 0], X[:, 1], c=idx, cmap='viridis')
+            plt.scatter(centroids[:, 0], centroids[:, 1], c='red', marker='x', s=200)
+            plt.title(f"Iteration {i}")
+            plt.pause(0.5)
+        centroids = compute_centroids(X, idx, K)
+    if plot_progress:
+        plt.show()
+    return centroids, idx
+```
+
+**Example run:**
+Using the hypothetical sample data:
+
+```python
+# Sample data (5 2D points)
+X = np.array([[1.8, 4.6], [5.6, 4.8], [6.3, 3.3], [2.9, 4.6], [3.2, 4.9]])
+initial_centroids = np.array([[3, 3], [6, 2], [8, 5]])
+centroids, idx = run_kMeans(X, initial_centroids, max_iters=10, plot_progress=True)
+```
+
+**Result:**
+
+![样本](/static/images/MLc3/outputw1_22_1.png)
+
+- On each iteration, data points are grouped by color (cluster assignment), with red X markers indicating the centroids.
+- The centroids gradually move to the centers of their clusters and eventually stabilize.
+
+> **Note:** Real data may contain more points (e.g., 300), making the effect more pronounced. We use a small dataset here for clarity.
+
+---
+
+<a name="3"></a>
+
+## 3 - Random Initialization of Centroids
+
+The choice of initial centroids has a big impact on the K-means result. A good strategy is to randomly pick data points as the initial centroids. Here's the implementation:
+
+```python
+def kMeans_init_centroids(X, K):
+    """
+    Randomly select K data points as initial centroids.
+
+    Args:
+        X (ndarray): Data points
+        K (int): Number of clusters
+
+    Returns:
+        centroids (ndarray): Initial centroids
+    """
+    randidx = np.random.permutation(X.shape[0])
+    return X[randidx[:K]]
+```
+
+**Try it out:**
+Run the following code multiple times and observe how different initial centroids affect the clustering result:
+
+```python
+K = 3
+max_iters = 10
+initial_centroids = kMeans_init_centroids(X, K)
+centroids, idx = run_kMeans(X, initial_centroids, max_iters, plot_progress=True)
+```
+
+**Observations:**
+
+![样本2](/static/images/MLc3/outputw1_26_1.png)
+
+Each run starts the centroids at different positions, which may lead to different cluster partitions. That's the randomness of K-means for you!
+
+---
+
+<a name="4"></a>
+
+## 4 - Image Compression with K-means
+
+Now we'll apply K-means to a fun scenario: image compression. By reducing the number of colors in an image from thousands to 16, we can dramatically reduce storage space while preserving the image's main features.
+
+<a name="4.1"></a>
+### 4.1 The Image Dataset
+
+We'll use a picture of a small bird (assumed to be `bird_small.png`):
+
+```python
+original_img = plt.imread('bird_small.png')
+plt.imshow(original_img)
+plt.title('Original image')
+plt.show()
+print("Image shape:", original_img.shape)  # (128, 128, 3)
+```
+
+**About the data:**
+
+![图片1](/static/images/MLc3/outputw1_30_1.png)
+
+- The image is a 128×128 pixel matrix, where each pixel has 3 channels (RGB) with values between 0 and 1 (PNG format).
+- Each pixel is a 3D vector, e.g., `[0.5, 0.7, 0.2]` represents the red, green, and blue intensities.
+
+<a name="4.2"></a>
+### 4.2 Applying K-means to Image Pixels
+
+To apply K-means, we need to flatten the image into a list of pixels:
+
+```python
+# Flatten the image into a (16384, 3) matrix
+X_img = np.reshape(original_img, (original_img.shape[0] * original_img.shape[1], 3))
+```
+
+Then run K-means to find 16 representative colors (clusters):
+
+```python
+K = 16
+max_iters = 10
+initial_centroids = kMeans_init_centroids(X_img, K)
+centroids, idx = run_kMeans(X_img, initial_centroids, max_iters)
+```
+
+```python
+print("Shape of idx:", idx.shape)
+print("Closest centroid for the first five elements:", idx[:5])
+```
+
+> Shape of idx: (16384,)
+> Closest centroid for the first five elements: [4 4 4 4 4]
+
+```python
+# Plot the colors of the image and mark the centroids
+plot_kMeans_RGB(X_img, centroids, idx, K)
+```
+
+![图片2](/static/images/MLc3/outputw1_39_0.png)
+
+```python
+# Visualize the 16 colors selected
+# You can use the function below to visualize the color at each red marker (i.e., centroid). You'll only see these colors when you generate the new image in the next section. The number below each color is its index — the same numbers you see in the idx array.
+show_centroid_colors(centroids)
+```
+
+![图片3](/static/images/MLc3/outputw1_41_0.png)
+
+**Result:**
+
+- `centroids` are the 16 RGB colors (shape `(16, 3)`).
+- `idx` records the cluster each pixel belongs to (0 to 15).
+
+<a name="4.3"></a>
+### 4.3 Compressing the Image
+
+Now replace the original color of each pixel with the color of its closest centroid:
+
+```python
+# Assign the closest centroid color to each pixel
+idx = find_closest_centroids(X_img, centroids)
+X_recovered = centroids[idx, :]
+# Restore the image shape
+X_recovered = np.reshape(X_recovered, original_img.shape)
+
+# Display the original and compressed images
+fig, ax = plt.subplots(1, 2, figsize=(8, 4))
+ax[0].imshow(original_img)
+ax[0].set_title('Original image')
+ax[0].axis('off')
+ax[1].imshow(X_recovered)
+ax[1].set_title('Compressed image (16 colors)')
+ax[1].axis('off')
+plt.show()
+```
+
+![图片4](/static/images/MLc3/outputw1_46_0.png)
+
+**How the compression works:**
+
+- **Original image:** 128 × 128 × 24 bits = 393,216 bits.
+- **Compressed image:** 16 colors × 24 bits + 128 × 128 × 4 bits = 65,920 bits — roughly a 6× compression!
+- Each pixel only needs to store a 4-bit index (pointing to one of the 16 colors), saving a huge amount of space.
+
+**Result:**
+The compressed image preserves the main features, but because there are fewer colors, you may notice slight compression artifacts (such as unnatural color transitions). Try adjusting `K` or `max_iters` to see how the result changes!
+
+
+## 5 - Interactive Visualization Explorer
+
+<IframeEmbed
+  src="/visualizations/kmeans-iteration-lab.html"
+  minHeight={760}
+  title="K-means iteration process lab"
+/>
+
+<IframeEmbed
+  src="/visualizations/kmeans-elbow-silhouette.html"
+  minHeight={760}
+  title="Choosing K (Elbow / Silhouette)"
+/>
+
+<IframeEmbed
+  src="/visualizations/kmeans-image-compression.html"
+  minHeight={760}
+  title="K-means image compression interaction"
+/>
+
+### 5.1 How Do I Choose K More Reliably?
+
+Here's a practical workflow for beginners:
+
+1. Plot the elbow curve first and find the "candidate region" around the bend.
+2. Compare silhouette scores within the candidate region.
+3. Finally, choose K by combining these with business interpretability (e.g., 4–8 segments for a recommendation segmentation use case).
+
+### 5.2 Common Troubleshooting Tips
+
+- If the results vary wildly between runs: fix the random seed and increase the number of initializations (`n_init`).
+- If some clusters become empty: check the initialization or reduce K.
+- If convergence is slow: apply feature scaling first and reduce noisy dimensions.
+
+---
+
+
+## Summary
+
+Congratulations on completing this hands-on journey through K-means clustering! In this post, you learned how to:
+
+- Implement the K-means algorithm from scratch, including assigning points and updating centroids.
+- Run K-means on a 2D dataset and visualize the clustering process.
+- Apply K-means to image compression, reducing the number of colors while preserving image features.
+
+---
+
+I hope this post opened the door to machine learning clustering for you! Want to explore further? Try different `K` values or your own images and see how it goes. Next time we'll look at another application of unsupervised learning: anomaly detection. Stay tuned!
+
+The complete code is open-sourced in the [GitHub repository](https://github.com/kkkano/machine-learning-notebook/blob/main/C3/W1_KMeans.ipynb).
+
+**Some of the content and ideas in this post are based on [Andrew Ng](https://www.andrewng.org/)'s lectures in the [Coursera Machine Learning course](https://www.coursera.org/learn/machine-learning). Thanks to him for his outstanding contributions to the field of machine learning.**

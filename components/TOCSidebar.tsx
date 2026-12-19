@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import Icon from './Icon'
+import { useLocale } from './LocaleProvider'
 
 type HeadingItem = {
   id: string
@@ -13,6 +14,7 @@ type HeadingItem = {
 
 export default function TOCSidebar() {
   const pathname = usePathname()
+  const { locale, t } = useLocale()
   const [headings, setHeadings] = useState<HeadingItem[]>([])
   const [active, setActive] = useState(0)
   const activeRef = useRef(0)
@@ -99,7 +101,7 @@ export default function TOCSidebar() {
       window.removeEventListener('scroll', update)
       window.removeEventListener('resize', scheduleMeasure)
     }
-  }, [pathname])
+  }, [pathname, locale])
   useEffect(() => {
     const nav = details.current?.querySelector('nav')
     const item = nav?.children[active] as HTMLElement | undefined
@@ -116,10 +118,10 @@ export default function TOCSidebar() {
       <details ref={details}>
         <summary>
           <Icon name="list" size={18} />
-          目录
+          {t.tocTitle}
           <Icon name="down" size={16} />
         </summary>
-        <nav aria-label="文章目录">
+        <nav aria-label={t.tocAria}>
           {headings.map((section, index) => (
             <button
               type="button"

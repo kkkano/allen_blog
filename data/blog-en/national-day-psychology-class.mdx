@@ -1,0 +1,326 @@
+---
+title: 'A Quiet National Day Holiday, and I Clicked on a Psychology Lecture'
+date: '2026-10-01'
+tags:
+  - writings
+  - Psychology
+  - Logic
+  - AI
+  - career
+draft: false
+comments: true
+summary: >-
+  I only meant to pick up some psychology and logic, but it turned into an
+  online debugging session on myself: adding logs, digging for root causes,
+  testing section by section—until I began to suspect that what needs fixing may
+  be not just my skills, but also my connection with people.
+authors:
+  - allen
+sourceHash: af0af7cc9ffb6412
+---
+<TOCInline toc={props.toc} exclude="写在前面" />
+
+
+## Before We Begin
+
+On the first day of National Day, I didn't go out (and didn't really know where to go). I opened a Yale course, Introduction to Psychology, watched for a bit, and then drifted onto my phone. As I scrolled, I started chatting with my AI—from the railroad worker whose head was pierced by an iron rod, all the way to myself.
+
+Wanting to study psychology wasn't sudden. I'd thought about it before, forgotten about it, and recently it came back. When a thought returns after a long gap, it probably means it never really left. As for what exactly I wanted to solve, I couldn't say at the time; I only understood later.
+
+Looking back after the conversation, the whole day unfolded almost exactly like my usual process for debugging production issues:
+
+```
+告警 → 打 log → 复现 → 定位根因 → 发现根因可能不在我以为的地方
+```
+
+So I might as well write it down in the format of a troubleshooting log.
+
+
+## 1. The First Alert: A Questionnaire
+
+The first lesson asked us to fill out a well-being questionnaire called the PERMA-Profiler. Each item is scored from 0 to 10, and for "Negative emotions" and "Loneliness," lower is better. My results:
+
+| Dimension | My score | Reference sample mean |
+| --- | --- | --- |
+| Positive emotions | 4.33 | 6.79 |
+| Engagement | 7.67 | 7.41 |
+| Relationships | 2 | 6.99 |
+| Meaning | 5.33 | 7.17 |
+| Accomplishment | 7.33 | 7.37 |
+| Health | 4 | 7.03 |
+| Negative emotions | 6 | 4.49 |
+| Loneliness | 10 | Not provided in the manual |
+| Overall Well-Being | 5.25 | 7.14 |
+
+(The reference means come from the primary validation sample in [the scale authors' manual](http://www.peggykern.org/uploads/5/6/6/7/56678211/the_perma-profiler_092515.pdf), N = 13,026. The manual does not provide a norm for loneliness. Also, this questionnaire measures subjective experience, not objective ability.)
+
+I took this questionnaire in Yale's [Introduction to Psychology](https://www.coursera.org/learn/introduction-psychology) course on Coursera.
+
+When the scores came out, I froze for a moment: **"Engagement" and "Accomplishment" were close to the reference means, "Relationships" was only 2, and loneliness was a full 10.** There's another measurement at the end of the course; I'll compare then.
+
+In one sentence:
+
+> I can still find engagement and a sense of accomplishment in getting things done, but I rarely feel supported.
+
+What I thought at the time was: isn't this something I already knew? But knowing it is one thing; seeing the numbers laid out still felt different.
+
+Later, when we got to the science of emotion, one idea gave me a new way to look at that 10. The loneliness researcher John Cacioppo argues that **loneliness is a biological signal, like hunger and thirst**: hunger tells you to eat, thirst tells you to drink, and loneliness tells you to connect with other people. Seen that way, that 10 looks more like a very loud alert saying, "You need people."
+
+
+## 2. Starting to Add Logs Everywhere
+
+For the rest of the day I jumped around: Phineas Gage's prefrontal cortex (the railroad worker with the iron rod through his head) → what each part of the brain does → whether wanting to watch videos at 2x means my prefrontal cortex lacks compute (no, it's more like I/O is too slow and the CPU is idling) → MBTI.
+
+I asked the AI to infer my MBTI from my chat logs, and it ran a script:
+
+| Metric | Value |
+| --- | --- |
+| Projects actively in progress per day (average) | 3.4 |
+| Context switches between projects per day | 12.5 |
+| Out of 40 project directories, touched for only one day | 16 |
+| Lasted more than 10 days | 12 |
+| Messages containing "why" | 9.2% |
+
+The conclusion: **the engine is P; the steering wheel and brakes are J.** Curiosity turns the ignition and makes me want to try everything; once I commit, I push it to the end with specs, goals, and acceptance criteria.
+
+(I tested as ISFJ a few years ago and later as INTJ. But MBTI has poor test-retest reliability, so take it with a grain of salt.)
+
+By this point I realized: **where I am right now is the "start adding logs everywhere to debug" stage.**
+
+
+## 3. The Vertical Arrow: Digging All the Way Down
+
+Cognitive behavioral therapy (CBT) looks at how thoughts, emotions, and behaviors affect one another: what hurts us is often our interpretation of an event. One tool is called the **vertical arrow**, and it is almost the same as the "Five Whys" in troubleshooting: start with a thought and keep asking, "If that's true, what does it mean?"
+
+My starting point was a line I often say: "If someone else can't do it well, I might as well do it all myself."
+
+First question: what happens if I hand it to someone else?
+
+```
+交给别人
+├─ 他搞砸了 → 我看错人了
+└─ 他做好了 → 显得我可有可无
+```
+
+The most interesting part of this layer: **whether the other person does well or badly, I get hurt.** In a lose-lose situation, "do it all myself" is the only option that doesn't hurt. So this habit is more like a stop-loss.
+
+Then I followed the second branch and kept asking, "And then what?"
+
+```
+显得我可有可无
+   ↓
+工作可能保不住
+   ↓
+身边也没有人能撑我一把
+   ↓
+没有收入，也没有退路
+```
+
+When we reached the bottom, the AI summed it up in one sentence:
+
+> **I have to be needed all the time, because once I can't keep going, no one will catch me.**
+
+It asked me: does this still hold true?
+
+I thought about it. At least for now, I still think it does.
+
+
+## 4. But—I Pushed Back on the Spot
+
+The AI didn't argue back hard; it broke the chain into segments and **tested each one**:
+
+| Link | Its evidence | My rebuttal |
+| --- | --- | --- |
+| Someone else does well → I'm expendable | I have AI doing work for me every day, and I haven't become expendable | Developers everywhere use AI; that doesn't count as evidence |
+| Expendable → I lose my job | Last time I changed jobs, it went smoothly | That was riding the Agent boom; I might not pass interviews now |
+| Lose my job → no one will have my back | — | I'll concede this one; it currently holds |
+
+Talking through the first link, I began to realize: doing every task myself isn't the only way to demonstrate value; judgment, coordination, and gatekeeping have value too. That doesn't rule out the risk of my role being replaced, but it's enough to loosen the "I must do everything myself" belief a little.
+
+For the second link, it changed tactics and counted the ways I had explained things to myself that day:
+
+- Over five months and 10,000+ messages, projects kept moving → I thought I was lazy
+- Pushed the core project for months → I thought that was just work, something I was supposed to do
+- Job change went smoothly → I thought I just got lucky with the boom
+
+**Success is always attributed to circumstances; failure is always on me.**
+
+I wasn't convinced: external reasons are real too. It said yes, the problem isn't attributing things to external factors; it's attributing them **only** to external factors. Catching the boom was real, my early attention to Agents was real, and my RPA background was real too. If I write down only the first one, this retrospective is incomplete.
+
+Then it did a symmetry test: if I failed an interview tomorrow, would my first reaction be "the market is bad" or "I'm just no good"?
+
+My answer was both, mostly the latter: I've been using AI to write code lately and haven't memorized any interview questions; if I fail, I can only blame myself.
+
+It said, compared with "I'm just no good," "I haven't prepared for interviews recently" at least points to something specific and changeable. Seligman, who proposed PERMA, studied **explanatory style**:
+
+| | Harmful explanation | Healthy explanation |
+| --- | --- | --- |
+| Permanent vs. temporary | I'm **just** no good | I **haven't prepared** recently |
+| Global vs. specific | I'm bad at **everything** | I **haven't memorized the interview questions** |
+
+"I haven't prepared recently" is temporary, specific, and fixable. What really hurts is "I, as a person, am just no good."
+
+That brought Freud to mind again. His theories are not well accepted in psychology today; the biggest problem is that they are **unfalsifiable**. The philosopher Popper used them as a counterexample: if you love your mother, it's the Oedipus complex; if you hate your mother, it's "reaction formation," meaning you're repressing your love for her. Whatever happens, the theory can explain it—which means it explains nothing. "Failure proves I'm no good; success is just luck" is the same kind of closed system that can never be refuted.
+
+
+## 5. "What If There Are Hundreds or Thousands?"
+
+I kept pushing the reasoning forward: with enough failures, "I haven't prepared recently" will eventually turn into "I'm just no good"; if I go looking for problems, I may find a problem everywhere; the to-do list may have hundreds or thousands of items.
+
+The AI lined up these hypotheses and pointed out one thing: **every time it offered a rebuttal, I pushed the hypothesis a little more extreme, but the conclusion was always "I'm no good."** The conclusion was fixed in advance; the scenario was found afterward. That's how a core belief protects itself.
+
+It said, why don't we actually list the requirements for Agent roles and see whether it's dozens or hundreds or thousands.
+
+I knew full well that if we actually listed them, I probably wouldn't be able to rebut it. Those hundreds or thousands were all assumptions I had invented.
+
+When I realized that, I was startled for a moment.
+
+Then another question came up: if two requirements means I'm okay and a thousand means I'm not, at exactly which number does "not okay" start? I thought this was the Ship of Theseus; it's actually the **sorites paradox**: one grain of sand isn't a heap; take one grain from a heap and it's still a heap; so at which grain does it stop being a heap?
+
+The answer: there is no such number. "Okay" and "not okay" are binary labels forced onto a continuous variable.
+
+My instinct was to object: doesn't code only have pass and error? Then I remembered there's also warning.
+
+The discussion that followed was my favorite part of the day:
+
+```
+面试结果 = (能力 + 当天的随机因素) > 这家公司的门槛 ? 通过 : 挂
+```
+
+**The output is binary, but the input is continuous.** Failing doesn't mean my ability equals 0; it only means that this time, at this company's threshold, I didn't clear it.
+
+And log levels:
+
+```
+DEBUG → INFO → WARN → ERROR → FATAL
+```
+
+**Catastrophizing is turning every WARN into a FATAL.**
+
+Later, when we talked about emotions, I encountered a very similar idea called **emotional granularity**: how finely a person can distinguish their own emotions. If you can only say "I'm annoyed," it's like having only ERROR in the logs and no way to debug. If you can tell whether it's feeling wronged, resentful, anxious, or just tired, you know where to look. Research finds that people with finer emotional granularity are less likely to rely on alcohol to cope when stressed. Experiments also find that simply naming an emotion quiets the amygdala, the brain's alarm system, a little.
+
+
+## 6. Is Ability Alone Enough?
+
+I had always thought that as long as my ability was sufficient, everything else would sort itself out.
+
+The AI said the idea isn't wrong, just incomplete:
+
+> Even the strongest single server is still a single point of failure.
+
+Whether a system is stable depends on whether it has **redundancy**.
+
+When we talked about relying on others, first I felt that if others can't do it well, I might as well do it myself; then I turned around and felt that professional work should go to professionals. Both ideas can be true at the same time; the key is judging whether the other person is reliable.
+
+The part that hit hardest was this. It said: you rely on AI every day—assigning tasks, checking results, making it redo work. AI often does a bad job, and you have never responded by "doing everything myself."
+
+**So why is it fine with AI but not with people?**
+
+Its guess: for me, collaborating with AI carries less interpersonal pressure. If it makes a mistake, I can ask it to redo it, and I don't have to worry much about judgment or social obligations.
+
+> What's blocking you: quality issues, or safety issues?
+
+
+## 7. A Data Point That Got Filtered Out
+
+The AI asked me: do you have any experience of "I depended on someone and it turned out safe"?
+
+I thought for a long time and really couldn't recall one.
+
+It said that's normal: knowing intellectually that you can rely on others isn't the same as feeling safe emotionally; the latter usually builds up slowly through real experiences.
+
+Then I remembered a former manager: before I left, he took me out to dinner and saw me off, and I was a little reluctant to go.
+
+I thought about it: he was someone with a **very stable core**. And looking back, while working under him, I really was taken care of. He wouldn't just throw a task at me and walk away; when I got stuck, he would even come over and debug with me. The help felt somewhat unconditional, not like he had calculated whether it was worth it before helping.
+
+That data point had been there all along; it was just filtered out by the "no one really cares" filter.
+
+Later, we did a logic puzzle: there are four cards on the table showing E, K, 4, and 7; each has a letter on one side and a number on the other. To test "if a card has a vowel on one side, it must have an even number on the other," which cards should you turn over at minimum? The answer is E and 7. Many people turn over 4 to look for evidence supporting the rule; but what could actually disprove it is 7—if its other side is a vowel, the rule is broken. **To test a belief, you have to turn over the card that could disprove it.** That former manager was probably my 7.
+
+Of course, this is just one person and one experience; it doesn't prove that someone will always catch me when I'm in trouble in the future. But at least it made me reconsider: is "no one has ever cared about me" too absolute?
+
+
+## 8. Can Legacy Code Be Refactored?
+
+My thought at the time: code that has been running for so many years probably can't be refactored.
+
+The AI said it can, but not by ripping it up and rewriting it: leave the old habits alone and let new practices grow alongside them, a bit like a **canary rollout**. Try a tiny bit in the safest place, like telling someone reliable one true feeling. Under pressure, the old habits will come back on their own; that's normal and doesn't mean all is lost.
+
+Later we talked about attachment theory, and when I compared myself, I found I was in the "**want closeness, afraid of closeness**" category. I won't go into that here. What I can do is take smaller steps and go slowly.
+
+> This is legacy code: written under extremely difficult conditions back then, with no documentation, no code review, just to get it running and survive. That it runs as well as it does now is already impressive. When you're debugging, don't curse the person who wrote it.
+
+Later we discussed the controversial line from The Courage to Be Disliked: "trauma does not exist." I don't quite agree: post-traumatic flashbacks and nightmares are not something a person chooses. I'd rather understand it this way: **the past really does affect me, and some things are not my fault; going forward, I can start with one small step I can change.**
+
+
+## 9. A Bias I Had to Correct
+
+First, a confession: I used to think that no amount of comforting words was worth as much as just handing over the result; feeling better after being comforted was a sign of low cognitive ability. Looking back, **I underestimated the value of comfort and judged people who need it too casually.** That day we also talked about an [experiment](https://pubmed.ncbi.nlm.nih.gov/14551436): when people are socially excluded, some of the brain regions that become active overlap with those involved in physical pain. It studied brain responses to exclusion; it did not test whether comfort works. Still, it made me start to think: it's perfectly normal to feel bad when you're left out, and needing comfort isn't shameful.
+
+As for how to use what I learned, the principle it gave was:
+
+> For others, use it to understand, not to judge; for yourself, use it to care for yourself, not to criticize yourself.
+
+
+## Final Thoughts
+
+This day didn't solve any problem. That core belief still feels true to me now.
+
+But a few things have changed:
+
+- It went from being a "fact" to a **hypothesis that can be tested**
+- I've started to suspect that what I need to work on may not just be ability, but also connection with people
+- Halfway through The Crowd, I found it incredibly condescending; later I learned it really does have serious problems. Log level: INFO
+
+What comes next is small: read Feeling Good: The New Mood Therapy; exercise three times a week for ten minutes each time (yes, I have never exercised); and take the questionnaire again at the end of the course.
+
+
+## Appendix: A Few Intuition Traps
+
+For a change in the middle of the day, I did a bunch of classic intuition-trap puzzles; here are the ones that stuck with me most.
+
+### 1. The Monty Hall Problem
+
+> Three doors, one has a car behind it, the other two have goats. You pick door 1. The host **knows** where the car is and **will always** open one of the remaining two doors with a goat behind it, say door 3. Then he asks: do you want to switch to door 2?
+
+| My intuition | Correct answer |
+| --- | --- |
+| I'd heard of it and remembered that you should switch | Switch. Switching wins with probability 2/3; not switching wins with 1/3 |
+
+**Why**: switching wins if and only if you initially picked a goat, and the chance of initially picking a goat is 2/3. The key is that the host knows the answer and must open a goat door; his action itself carries information. If he had opened one of the two doors you didn't pick **uniformly at random** and happened to reveal a goat, then switching or not would both be 50%. (The first time the AI posed this problem, it omitted the premise that the host must open a goat door, and I caught it.)
+
+### 2. A Positive Medical Test
+
+> A disease has a prevalence of 1/1000. Among people with the disease, 99% test positive; among people without it, 1% still test positive as false positives. If you randomly test one person and the result is positive, what is the probability that they actually have the disease?
+
+| My intuition | Correct answer |
+| --- | --- |
+| My first reaction was 99%; sensing a trap, I switched to about 10% | About 9% |
+
+**Why**: it's clearest if you think in terms of people. Suppose 100,000 people are tested: of the 100 who truly have the disease, 99 test positive; of the 99,900 who don't, about 999 test positive falsely. That's about 1,098 positive results in total, but only 99 are true cases: 99 ÷ 1098 ≈ 9%. The rarer the disease, the higher the proportion of false positives among positive results. Anyone who has built alerting systems should be familiar with this: this is precision.
+
+### 3. The Linda Problem
+
+> Linda is 31, single, outspoken, and very bright. She majored in philosophy, cares about discrimination and social justice, and participated in anti-nuclear demonstrations. Which of the following is more likely?
+>
+> A. Linda is a bank teller
+>
+> B. Linda is a bank teller **and** actively involved in the feminist movement
+
+| My intuition | Correct answer |
+| --- | --- |
+| B. I noticed "and," but treated it as addition when calculating | A |
+
+**Why**: people who satisfy both conditions are necessarily included among people who satisfy one of them. Everyone who is "a bank teller and involved in the feminist movement" is a bank teller, so B cannot be more likely than A. The description makes B sound more like her, but "sounds like her" and "is more likely" are two different things.
+
+Most people choose B, and I did too. But I did notice "and" and vaguely felt that an extra condition should lower the probability; I just treated "and" as addition when calculating, and the description pulled me toward B. So I'm still giving myself half credit for this one.
+
+### 4. The Birthday Problem
+
+> Assume a year has 365 days and each person's birthday is completely random. How many people must be in a room for the probability that "at least two people share a birthday" to exceed 50%?
+
+| My intuition | Correct answer |
+| --- | --- |
+| I remembered it was dozens of people | 23 people (about 50.7%) |
+
+**Why**: intuition thinks about "does anyone share **my** birthday," which indeed takes many people. But the question asks about **any two people**; 23 people form 253 pairs, and the number of pairs grows with the square of the number of people. Hash collisions follow the same principle: with N possible values, collisions become likely after around √N elements, which is why Git's short hashes automatically get longer in large repositories.

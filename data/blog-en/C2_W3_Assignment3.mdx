@@ -1,0 +1,1157 @@
+---
+title: Machine Learning Model Evaluation and Improvement
+date: '2025-04-05'
+tags:
+  - Machine Learning
+  - Model Evaluation
+  - Overfitting
+  - Regularization
+  - Neural Networks
+draft: false
+summary: >-
+  This article systematically explains the core methodology of machine learning
+  model evaluation, using both polynomial regression and neural networks to
+  examine how training, validation, and test sets work together. It combines
+  gradient descent visualizations with regularization techniques to present a
+  complete optimization workflow—from identifying underfitting and correcting
+  overfitting to achieving model generalization—and includes reproducible Python
+  code.
+authors:
+  - allen
+sourceHash: 9529cfc03626a852
+---
+Deep dive into how to evaluate and optimize machine learning models, particularly polynomial regression and neural networks. Through theoretical explanations, code implementations, and visualization analysis, you'll learn how to identify and fix overfitting and underfitting, and improve your model's ability to generalize.
+
+
+## Table of Contents
+
+- [1 - Preparing the Toolkit](#1)
+- [2 - Evaluating a Learning Algorithm (Polynomial Regression)](#2)
+  - [2.1 Splitting the Dataset](#2.1)
+  - [2.2 Error Computation for Model Evaluation (Linear Regression)](#2.2)
+  - [2.3 Comparing Performance on Training and Test Data](#2.3)
+- [3 - Bias and Variance](#3)
+  - [3.1 Plotting Training, Cross-Validation, and Test Data](#3.1)
+  - [3.2 Finding the Optimal Polynomial Degree](#3.2)
+  - [3.3 Adjusting Regularization](#3.3)
+  - [3.4 Getting More Data: Increasing the Training Set Size](#3.4)
+- [4 - Evaluating a Learning Algorithm (Neural Networks)](#4)
+  - [4.1 Dataset](#4.1)
+  - [4.2 Evaluating a Classification Model by Computing Classification Error](#4.2)
+- [5 - Model Complexity](#5)
+  - [5.1 Simple Model](#5.1)
+- [6 - Regularization](#6)
+- [7 - Iteratively Finding the Optimal Regularization Value](#7)
+  - [7.1 Testing](#7.1)
+
+---
+
+<a name="1"></a>
+
+## 1 - Preparing the Toolkit
+
+Before we begin, we need to import some Python packages that will help us with data processing, visualization, and model implementation. Run the code below to load these tools:
+
+- **[NumPy](https://numpy.org/)**: The foundational library for array and matrix operations in Python.
+- **[Matplotlib](https://matplotlib.org/)**: A powerful plotting library used to generate data visualizations.
+- **[Scikit-learn](https://scikit-learn.org/stable/)**: A library for data mining and machine learning.
+- **[TensorFlow](https://www.tensorflow.org/)**: A popular machine learning platform.
+
+```python
+import numpy as np
+%matplotlib widget
+import matplotlib.pyplot as plt
+from sklearn.linear_model import LinearRegression, Ridge
+from sklearn.preprocessing import StandardScaler, PolynomialFeatures
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import mean_squared_error
+import tensorflow as tf
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import Dense
+from tensorflow.keras.activations import relu,linear
+from tensorflow.keras.losses import SparseCategoricalCrossentropy
+from tensorflow.keras.optimizers import Adam
+
+import logging
+logging.getLogger("tensorflow").setLevel(logging.ERROR)
+
+tf.keras.backend.set_floatx('float64')
+from assignment_utils import *
+
+tf.autograph.set_verbosity(0)
+```
+
+These tools are the building blocks for implementing and evaluating our machine learning models.
+
+---
+
+<a name="2"></a>
+
+## 2 - Evaluating a Learning Algorithm (Polynomial Regression)
+
+![Training and new data](/static/images/MLc2/output2w3_01.png)
+
+Suppose you've built a machine learning model and found that it fits the training data extremely well. Are you done? Not so fast. The whole point of building a model is to be able to predict the values of **new** samples.
+
+How can you test how well your model performs on new data before deploying it? The answer has two parts:
+
+- Split the original dataset into a "training" set and a "test" set.
+  - Use the training data to fit the model's parameters.
+  - Use the test data to evaluate the model's performance on new data.
+- Develop an error function to evaluate the model.
+
+<a name="2.1"></a>
+### 2.1 Splitting the Dataset
+
+The lectures recommend holding out 20-40% of the dataset as the test set. We'll use `sklearn`'s [train_test_split](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.train_test_split.html) function to perform the split. After running the code below, check the shapes of the data.
+
+```python
+# Generate some data
+X, y, x_ideal, y_ideal = gen_data(18, 2, 0.7)
+print("X.shape", X.shape, "y.shape", y.shape)
+
+# Split the data using the sklearn routine
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.33, random_state=1)
+print("X_train.shape", X_train.shape, "y_train.shape", y_train.shape)
+print("X_test.shape", X_test.shape, "y_test.shape", y_test.shape)
+```
+
+> X.shape (18,) y.shape (18,)
+> X_train.shape (12,) y_train.shape (12,)
+> X_test.shape (6,) y_test.shape (6,)
+
+```python
+fig, ax = plt.subplots(1,1,figsize=(4,4))
+ax.plot(x_ideal, y_ideal, "--", color = "orangered", label="y_ideal", lw=1)
+ax.set_title("Training, Test",fontsize = 14)
+ax.set_xlabel("x")
+ax.set_ylabel("y")
+
+ax.scatter(X_train, y_train, color = "red",           label="train")
+ax.scatter(X_test, y_test,   color = dlc["dlblue"],   label="test")
+ax.legend(loc='upper left')
+plt.show()
+```
+
+![Data plot 2](/static/images/MLc2/output2w3_02.png)
+
+<a name="2.2"></a>
+
+### 2.2 Error Computation for Model Evaluation (Linear Regression)
+
+When evaluating a linear regression model, you need to compute the mean of the squared differences between the predicted values and the target values.
+
+$$
+J_{\text{test}}(\mathbf{w}, b) = \frac{1}{2m_{\text{test}}} \sum_{i=0}^{m_{\text{test}}-1} \left( f_{\mathbf{w}, b}(\mathbf{x}^{(i)}_{\text{test}}) - y^{(i)}_{\text{test}} \right)^2
+$$
+
+#### Exercise 1
+
+Complete the following `eval_mse` function to compute the mean squared error over a dataset.
+
+```python
+def eval_mse(y, yhat):
+    """
+    Compute the mean squared error over a dataset.
+    Args:
+        y (ndarray): shape (m,) or (m,1), target value for each example
+        yhat (ndarray): shape (m,) or (m,1), predicted value for each example
+    Returns:
+        err (scalar): mean squared error
+    """
+    m = len(y)
+    err = 0.0
+    for i in range(m):
+        err_i = (yhat[i] - y[i]) ** 2
+        err += err_i
+    err = err / (2 * m)
+    return err
+```
+
+<a name="2.3"></a>
+### 2.3 Comparing Performance on Training and Test Data
+
+Let's build a high-degree polynomial model to minimize the training error. We'll use `sklearn`'s linear regression function. Here are the steps:
+
+- Create and fit the model ("fitting" is just another way of saying training or running gradient descent).
+- Compute the error on the training data.
+- Compute the error on the test data.
+
+```python
+# Create a model in sklearn and train it on the training data
+degree = 10
+lmodel = lin_model(degree)
+lmodel.fit(X_train, y_train)
+
+# Predict on the training data and compute the training error
+yhat = lmodel.predict(X_train)
+err_train = lmodel.mse(y_train, yhat)
+
+# Predict on the test data and compute the error
+yhat = lmodel.predict(X_test)
+err_test = lmodel.mse(y_test, yhat)
+```
+
+```python
+print(f"training err {err_train:0.2f}, test err {err_test:0.2f}")
+```
+
+> training err 58.01, test err 171215.01
+
+The error on the training set is far smaller than the error on the test set. The plot below shows why. The model fits the training data extremely well, but to do so it has created a complex function. The test data wasn't part of training, and the model's predictions on it are poor. This kind of model can be described as 1) overfit, 2) high variance, and 3) poor at "generalizing."
+
+```python
+# Plot the prediction curve
+x = np.linspace(0, int(X.max()), 100)
+y_pred = lmodel.predict(x).reshape(-1, 1)
+
+plt_train_test(X_train, y_train, X_test, y_test, x, y_pred, x_ideal, y_ideal, degree)
+```
+
+---
+
+![Data plot 3](/static/images/MLc2/output2w3_03.png)
+
+The training, cross-validation, and test split shown in the table below is typical, though it may vary depending on how much data is available.
+
+| data | % of total | Description |
+| ------------------------: | :-----------------------: | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| training | 60 | Data used to tune model parameters 𝑤w and 𝑏b in training or fitting |
+| cross-validation | 20 | Data used to tune other model parameters like degree of polynomial, regularization or the architecture of a neural network. |
+| test | 20 | Data used to test the model after tuning to gauge performance on new data |
+
+Let's generate three datasets below. We'll again use `train_test_split` from `sklearn`, but call it twice to get three splits:
+
+```python
+# Generate  data
+X,y, x_ideal,y_ideal = gen_data(40, 5, 0.7)
+print("X.shape", X.shape, "y.shape", y.shape)
+
+#split the data using sklearn routine
+X_train, X_, y_train, y_ = train_test_split(X,y,test_size=0.40, random_state=1)
+X_cv, X_test, y_cv, y_test = train_test_split(X_,y_,test_size=0.50, random_state=1)
+print("X_train.shape", X_train.shape, "y_train.shape", y_train.shape)
+print("X_cv.shape", X_cv.shape, "y_cv.shape", y_cv.shape)
+print("X_test.shape", X_test.shape, "y_test.shape", y_test.shape)
+```
+
+> X.shape (40,) y.shape (40,)
+> X_train.shape (24,) y_train.shape (24,)
+> X_cv.shape (8,) y_cv.shape (8,)
+> X_test.shape (8,) y_test.shape (8,)
+
+<a name="3"></a>
+
+
+## 3 - Bias and Variance
+
+![Bias and variance](/static/images/MLc2/output2w3_04.png)
+
+From above, it's clear that the polynomial model's degree is too high. How do you choose a good value? It turns out that, as the figure suggests, the performance on training and cross-validation data can guide you. By trying a range of degree values, you can evaluate the performance on both the training and cross-validation sets. As the degree becomes too large, cross-validation performance will begin to degrade relative to training performance. Let's try this on our example.
+
+<a name="3.1"></a>
+### 3.1 Plotting Training, Cross-Validation, and Test Data
+
+You can see the data points below, with training (red), cross-validation (orange), and test (blue) points all mixed together.
+
+```python
+fig, ax = plt.subplots(1, 1, figsize=(4, 4))
+ax.plot(x_ideal, y_ideal, "--", color="orangered", label="y_ideal", lw=1)
+ax.set_title("Training, CV, Test", fontsize=14)
+ax.set_xlabel("x")
+ax.set_ylabel("y")
+
+ax.scatter(X_train, y_train, color="red", label="train")
+ax.scatter(X_cv, y_cv, color="orange", label="cv")
+ax.scatter(X_test, y_test, color="blue", label="test")
+ax.legend(loc='upper left')
+plt.show()
+```
+
+![Data plot 5](/static/images/MLc2/output2w3_05.png)
+
+<a name="3.2"></a>
+
+### 3.2 Finding the Optimal Polynomial Degree
+
+In the earlier lab, you found that you can use polynomials to build models that fit complex curves. You also showed that increasing the degree of the polynomial lets you "manufacture" overfitting. Let's put that knowledge to use here and test our ability to distinguish overfitting from underfitting.
+
+We'll train models repeatedly, increasing the degree of the polynomial on each iteration. Here we'll use [scikit-learn](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.LinearRegression.html#sklearn.linear_model.LinearRegression)'s linear regression model for speed and simplicity.
+
+```python
+max_degree = 9
+err_train = np.zeros(max_degree)
+err_cv = np.zeros(max_degree)
+x = np.linspace(0, int(X.max()), 100)
+y_pred = np.zeros((100, max_degree))
+
+for degree in range(max_degree):
+    lmodel = lin_model(degree + 1)
+    lmodel.fit(X_train, y_train)
+    yhat = lmodel.predict(X_train)
+    err_train[degree] = lmodel.mse(y_train, yhat)
+    yhat = lmodel.predict(X_cv)
+    err_cv[degree] = lmodel.mse(y_cv, yhat)
+    y_pred[:, degree] = lmodel.predict(x)
+
+optimal_degree = np.argmin(err_cv) + 1
+```
+
+Let's plot the results:
+
+```python
+plt.close("all")
+plt_optimal_degree(X_train, y_train, X_cv, y_cv, x, y_pred, x_ideal, y_ideal,
+                   err_train, err_cv, optimal_degree, max_degree)
+```
+
+![Data plot 6](/static/images/MLc2/output2w3_06.png)
+
+The plots above show how splitting the data into training and non-training sets helps us determine whether a model is underfitting or overfitting. In our example, we've created a range of models from underfit to overfit by increasing the degree of the polynomial.
+
+- In the left plot, the solid lines represent the predictions of these models. A degree-1 polynomial model produces a straight line that barely passes through the data points, while the highest-degree model hugs every data point closely.
+- In the right plot:
+  - The training error (blue) decreases as model complexity increases, which is expected.
+  - The cross-validation error initially decreases as the model starts to fit the data, but then increases as the model begins to overfit the training data (failing to "generalize").
+
+It's worth noting that the curves in these examples aren't as smooth as the ones in the lecture. That's expected. What matters is the overall trend: as model complexity increases, training error decreases, while cross-validation error first decreases and then increases.
+
+<a name="3.3"></a>
+### 3.3 Adjusting Regularization
+
+In the earlier lab, you used *regularization* to reduce overfitting. Much like the degree, you can use the same approach to tune the regularization parameter λ.
+
+Let's demonstrate this by starting with a high-degree polynomial and varying the regularization parameter.
+
+```python
+lambda_range = np.array([0.0, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1, 10, 100])
+num_steps = len(lambda_range)
+degree = 10
+err_train = np.zeros(num_steps)
+err_cv = np.zeros(num_steps)
+x = np.linspace(0, int(X.max()), 100)
+y_pred = np.zeros((100, num_steps))
+
+for i in range(num_steps):
+    lambda_ = lambda_range[i]
+    lmodel = lin_model(degree, regularization=True, lambda_=lambda_)
+    lmodel.fit(X_train, y_train)
+    yhat = lmodel.predict(X_train)
+    err_train[i] = lmodel.mse(y_train, yhat)
+    yhat = lmodel.predict(X_cv)
+    err_cv[i] = lmodel.mse(y_cv, yhat)
+    y_pred[:, i] = lmodel.predict(x)
+
+optimal_reg_idx = np.argmin(err_cv)
+```
+
+```python
+plt.close("all")
+plt_tune_regularization(X_train, y_train, X_cv, y_cv, x, y_pred, err_train, err_cv, optimal_reg_idx, lambda_range)
+```
+
+![Data plot 7](/static/images/MLc2/output2w3_07.png)
+
+The plots above show that as regularization increases, the model shifts from a high-variance (overfit) model to a high-bias (underfit) model. The vertical line in the right plot marks the optimal value of λ. In this example, the polynomial degree is set to 10.
+
+<a name="3.4"></a>
+### 3.4 Getting More Data: Increasing the Training Set Size
+
+When a model is overfitting (high variance), collecting more data can improve performance. Let's try that here.
+
+```python
+X_train, y_train, X_cv, y_cv, x, y_pred, err_train, err_cv, m_range, degree = tune_m()
+plt_tune_m(X_train, y_train, X_cv, y_cv, x, y_pred, err_train, err_cv, m_range, degree)
+```
+
+![Data plot 8](/static/images/MLc2/output2w3_08.png)
+
+The plots above show that when the model has high variance and is overfitting, increasing the number of examples improves performance. Notice the curves in the left plot. The final curve, with the largest m value, is a smooth curve sitting in the middle of the data. On the right, as the number of examples increases, training and cross-validation performance converge to similar values. Note that the curves aren't as smooth as in the lecture. That's expected. The trend is still clear: more data improves generalization.
+
+> **Note:** When a model has high bias (is underfitting), adding more examples does not improve performance.
+
+---
+
+<a name="4"></a>
+
+## 4 - Evaluating a Learning Algorithm (Neural Networks)
+
+In the previous section, you tuned the parameters of a polynomial regression model. Now we'll turn to neural network models. Let's start by creating a classification dataset.
+
+<a name="4.1"></a>
+### 4.1 Dataset
+
+Run the code below to generate the dataset and split it into training, cross-validation (CV), and test sets. In this example, we've increased the percentage of cross-validation data points to emphasize its importance.
+
+```python
+# Generate and split the dataset
+X, y, centers, classes, std = gen_blobs()
+
+# Split the data. Larger CV population for demonstration
+X_train, X_, y_train, y_ = train_test_split(X, y, test_size=0.50, random_state=1)
+X_cv, X_test, y_cv, y_test = train_test_split(X_, y_, test_size=0.20, random_state=1)
+print("X_train.shape:", X_train.shape, "X_cv.shape:", X_cv.shape, "X_test.shape:", X_test.shape)
+```
+
+> X_train.shape: (400, 2) X_cv.shape: (320, 2) X_test.shape: (80, 2)
+
+```python
+plt_train_eq_dist(X_train, y_train, classes, X_cv, y_cv, centers, std)
+```
+
+![Data plot 9](/static/images/MLc2/output2w3_09.png)
+
+In the left plot, you can see the data points grouped into six clusters by color. Training points (circles) and cross-validation points (triangles) are both shown. The interesting ones are the points in ambiguous positions, where any cluster could plausibly claim them. How would you expect a neural network model to handle them? What would overfitting and underfitting look like?
+
+On the right is an example of an "ideal" model — one that someone who knew where the data came from might create. The lines represent "equidistant" boundaries, where the distance to the cluster centers is equal. Notably, this model "misclassifies" about 8% of the total dataset.
+
+<a name="4.2"></a>
+### 4.2 Evaluating a Classification Model by Computing Classification Error
+
+The evaluation function for a classification model is simple: the fraction of incorrect predictions.
+
+$$
+J_{cv} = \frac{1}{m} \sum_{i=0}^{m-1}
+\begin{cases}
+1, & \text{if } \hat{y}^{(i)} \neq y^{(i)} \\
+0, & \text{otherwise}
+\end{cases}
+$$
+
+#### Exercise 2
+
+Complete the following `eval_cat_err` function to compute the classification error. Note that in this lab the target values are class indices, not [one-hot encodings](https://en.wikipedia.org/wiki/One-hot).
+
+```python
+def eval_cat_err(y, yhat):
+    """
+    Compute the classification error.
+    Args:
+        y (ndarray): shape (m,) or (m,1), target value for each example
+        yhat (ndarray): shape (m,) or (m,1), predicted value for each example
+    Returns:
+        cerr (scalar): classification error
+    """
+    m = len(y)
+    incorrect = 0
+    for i in range(m):
+        if yhat[i] != y[i]:
+            incorrect += 1
+    cerr = incorrect / m
+    return cerr
+```
+
+---
+
+```python
+y_hat = np.array([1, 2, 0])
+y_tmp = np.array([1, 2, 3])
+print(f"categorization error {np.squeeze(eval_cat_err(y_hat, y_tmp)):0.3f}, expected:0.333" )
+y_hat = np.array([[1], [2], [0], [3]])
+y_tmp = np.array([[1], [2], [1], [3]])
+print(f"categorization error {np.squeeze(eval_cat_err(y_hat, y_tmp)):0.3f}, expected:0.250" )
+
+test_eval_cat_err(eval_cat_err)
+```
+
+> categorization error 0.333, expected:0.333
+> categorization error 0.250, expected:0.250
+
+<a name="5"></a>
+
+## 5 - Model Complexity
+
+Next, you will build two models: a complex model and a simple model. You will evaluate these models to determine whether they are overfitting or underfitting.
+
+#### Exercise 3
+
+Complete the following code to build a three-layer model:
+
+- A Dense layer with 120 units, relu activation
+- A Dense layer with 40 units, relu activation
+- A Dense layer with 6 units, linear activation (not softmax)
+
+Compile the model with the following configuration:
+
+- Loss function: `SparseCategoricalCrossentropy`; remember to use `from_logits=True`
+- Adam optimizer with a learning rate of 0.01
+
+```python
+tf.random.set_seed(1234)
+model = Sequential(
+    [
+        Dense(120, activation='relu', name="L1"),
+        Dense(40, activation='relu', name="L2"),
+        Dense(classes, activation='linear', name="L3")
+    ], name="Complex"
+)
+model.compile(
+    loss=tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True),
+    optimizer=tf.keras.optimizers.Adam(0.01),
+)
+```
+
+```python
+model.fit(X_train, y_train, epochs=1000)
+```
+
+```py
+model.summary()
+model_test(model, classes, X_train.shape[1])
+```
+
+```text
+Model: "Complex"
+_________________________________________________________________
+ Layer (type)                Output Shape              Param #
+=================================================================
+ L1 (Dense)                  (None, 120)               360
+
+ L2 (Dense)                  (None, 40)                4840
+
+ L3 (Dense)                  (None, 6)                 246
+
+=================================================================
+Total params: 5,446
+Trainable params: 5,446
+Non-trainable params: 0
+_________________________________________________________________
+```
+
+This model works very hard to capture outliers in each class. As a result, it misclassifies some cross-validation data. Let's compute the categorization error.
+
+```python
+training_cerr_complex = eval_cat_err(y_train, model_predict(X_train))
+cv_cerr_complex = eval_cat_err(y_cv, model_predict(X_cv))
+print(f"分类误差，训练，复杂模型: {training_cerr_complex:0.3f}")
+print(f"分类误差，CV，复杂模型: {cv_cerr_complex:0.3f}")
+```
+
+> categorization error, training, complex model: 0.003
+> categorization error, cv, complex model: 0.122
+
+<a name="5.1"></a>
+
+### 5.1 Simple Model
+
+Now let's try a simple model.
+
+#### Exercise 4
+
+Complete the following code to build a two-layer model:
+
+- A Dense layer with 6 units, relu activation
+- A Dense layer with 6 units, linear activation
+
+Compile the model with the following configuration:
+
+- Loss function: `SparseCategoricalCrossentropy`, with `from_logits=True`
+- Adam optimizer with a learning rate of 0.01
+
+```python
+tf.random.set_seed(1234)
+model_s = Sequential(
+    [
+        Dense(6, activation='relu', name="L1"),
+        Dense(classes, activation='linear', name="L2")
+    ], name="Simple"
+)
+model_s.compile(
+    loss=tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True),
+    optimizer=tf.keras.optimizers.Adam(0.01),
+)
+```
+
+```python
+model_s.fit(X_train, y_train, epochs=1000)
+```
+
+```python
+model_s.summary()
+model_s_test(model_s, classes, X_train.shape[1])
+```
+
+```python
+#make a model for plotting routines to call
+model_predict_s = lambda Xl: np.argmax(tf.nn.softmax(model_s.predict(Xl)).numpy(),axis=1)
+plt_nn(model_predict_s,X_train,y_train, classes, X_cv, y_cv, suptitle="Simple Model")
+```
+
+```text
+Model: "Simple"
+_________________________________________________________________
+ Layer (type)                Output Shape              Param #
+=================================================================
+ L1 (Dense)                  (None, 6)                 18
+
+ L2 (Dense)                  (None, 6)                 42
+
+=================================================================
+Total params: 60
+Trainable params: 60
+Non-trainable params: 0
+_________________________________________________________________
+```
+
+This simple model performs quite well. Let's compute the categorization error.
+
+```python
+training_cerr_simple = eval_cat_err(y_train, model_predict_s(X_train))
+cv_cerr_simple = eval_cat_err(y_cv, model_predict_s(X_cv))
+print(f"分类误差，训练，简单模型: {training_cerr_simple:0.3f}, 复杂模型: {training_cerr_complex:0.3f}")
+print(f"分类误差，CV，简单模型: {cv_cerr_simple:0.3f}, 复杂模型: {cv_cerr_complex:0.3f}")
+```
+
+> categorization error, training, simple model, 0.062, complex model: 0.003
+> categorization error, cv, simple model, 0.087, complex model: 0.122
+
+Our simple model has a slightly higher categorization error on the training set, but it performs better than the more complex model on the cross-validation set.
+
+---
+
+<a name="6"></a>
+
+## 6 - Regularization
+
+As with polynomial regression, regularization can be applied to temper the influence of a more complex model. Let's try doing that below.
+
+#### Exercise 5
+
+Please rebuild your complex model, but this time include regularization. Build a three-layer model:
+
+- A Dense layer with 120 units, relu activation, `kernel_regularizer=tf.keras.regularizers.l2(0.1)`
+- A Dense layer with 40 units, relu activation, `kernel_regularizer=tf.keras.regularizers.l2(0.1)`
+- A Dense layer with 6 units, linear activation
+
+Compile the model with the following configuration:
+
+- Loss function: `SparseCategoricalCrossentropy`, with `from_logits=True`
+- Adam optimizer with a learning rate of 0.01
+
+```python
+tf.random.set_seed(1234)
+model_r = Sequential(
+    [
+        Dense(120, activation='relu', kernel_regularizer=tf.keras.regularizers.l2(0.1), name="L1"),
+        Dense(40, activation='relu', kernel_regularizer=tf.keras.regularizers.l2(0.1), name="L2"),
+        Dense(classes, activation='linear', name="L3")
+    ], name="ComplexRegularized"
+)
+model_r.compile(
+    loss=tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True),
+    optimizer=tf.keras.optimizers.Adam(0.01),
+)
+```
+
+```python
+model_r.fit(X_train, y_train, epochs=1000)
+```
+
+```python
+model_r.summary()
+model_r_test(model_r, classes, X_train.shape[1])
+```
+
+```text
+Model: "sequential"
+_________________________________________________________________
+ Layer (type)                Output Shape              Param #
+=================================================================
+ L1 (Dense)                  (None, 120)               360
+
+ L2 (Dense)                  (None, 40)                4840
+
+ L3 (Dense)                  (None, 6)                 246
+
+=================================================================
+Total params: 5,446
+Trainable params: 5,446
+Non-trainable params: 0
+_________________________________________________________________
+```
+
+```python
+#make a model for plotting routines to call
+model_predict_r = lambda Xl: np.argmax(tf.nn.softmax(model_r.predict(Xl)).numpy(),axis=1)
+plt_nn(model_predict_r, X_train,y_train, classes, X_cv, y_cv, suptitle="Regularized")
+```
+
+The results look very similar to the "ideal" model. Let's check the categorization error.
+
+```python
+training_cerr_reg = eval_cat_err(y_train, model_predict_r(X_train))
+cv_cerr_reg = eval_cat_err(y_cv, model_predict_r(X_cv))
+print(f"分类误差，训练，正则化模型: {training_cerr_reg:0.3f}, 简单模型: {training_cerr_simple:0.3f}, 复杂模型: {training_cerr_complex:0.3f}")
+print(f"分类误差，CV，正则化模型: {cv_cerr_reg:0.3f}, 简单模型: {cv_cerr_simple:0.3f}, 复杂模型: {cv_cerr_complex:0.3f}")
+```
+
+> categorization error, training, regularized: 0.072, simple model, 0.062, complex model: 0.003
+> categorization error, cv, regularized: 0.066, simple model, 0.087, complex model: 0.122
+
+The simple model has a slightly higher categorization error on the training set, but it performs better than the regularized model on the cross-validation set.
+
+---
+
+<a name="7"></a>
+
+## 7 - Iteratively Finding the Optimal Regularization Value
+
+You can try many regularization values. The following code takes a few minutes to run. If you have time, run it and check the results. If you do not, you have already completed the graded portion of the assignment!
+
+```python
+tf.random.set_seed(1234)
+lambdas = [0.0, 0.001, 0.01, 0.05, 0.1, 0.2, 0.3]
+models = [None] * len(lambdas)
+
+for i in range(len(lambdas)):
+    lambda_ = lambdas[i]
+    models[i] = Sequential(
+        [
+            Dense(120, activation='relu', kernel_regularizer=tf.keras.regularizers.l2(lambda_)),
+            Dense(40, activation='relu', kernel_regularizer=tf.keras.regularizers.l2(lambda_)),
+            Dense(classes, activation='linear')
+        ]
+    )
+    models[i].compile(
+        loss=tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True),
+        optimizer=tf.keras.optimizers.Adam(0.01),
+    )
+    models[i].fit(X_train, y_train, epochs=1000)
+    print(f"完成 lambda = {lambda_}")
+```
+
+```python
+plot_iterate(lambdas, models, X_train, y_train, X_cv, y_cv)
+```
+
+As regularization increases, the model's performance on the training and cross-validation datasets tends to converge. For this dataset and model, λ > 0.01 seems like a reasonable choice.
+
+<a name="7.1"></a>
+
+### 7.1 Testing
+
+Let's try our optimized model on the test set and compare it with the "ideal" performance.
+
+```python
+plt_compare(X_test, y_test, classes, model_predict_s, model_predict_r, centers)
+```
+
+![Data plot 10](/static/images/MLc2/output2w3_10.png)
+
+Our test set is small and appears to contain many outliers, so the categorization error is high. However, the performance of our optimized model is comparable to the ideal performance.
+
+---
+
+<a name="8"></a>
+
+## 8 - Interactive Visualization Exploration
+
+To make the bias-variance tradeoff and the effects of regularization more intuitive, we have prepared three interactive visualization tools:
+
+### 8.1 Bias-Variance Tradeoff Visualization
+
+<IframeEmbed
+  src="/static/html/bias_variance_tradeoff.html"
+  minHeight={920}
+  title="偏差-方差权衡可视化"
+/>
+
+This visualization shows how model complexity affects bias and variance:
+
+- Adjust the polynomial degree to observe the transition from underfitting to overfitting
+- Understand how training error and validation error change
+- Find the sweet spot for model complexity
+
+### 8.2 Regularization Effect Animation
+
+<IframeEmbed
+  src="/static/html/regularization_animation.html"
+  minHeight={860}
+  title="正则化效果动画"
+/>
+
+Observe the effect of the regularization parameter λ in real time:
+
+- Overfitting when λ=0
+- The model gradually becomes smoother as λ increases
+- Underfitting when λ is too large
+- Dynamic changes in the learning curve
+
+### 8.3 3D Learning Curve Visualization
+
+<IframeEmbed src="/static/html/learning_curve_3d.html" minHeight={920} title="学习曲线3D可视化" />
+
+Understand the impact of training set size from a 3D perspective:
+
+- High variance with small datasets
+- How more data improves generalization
+- Identify whether more data is needed
+
+---
+
+<a name="9"></a>
+
+## 9 - Deep Dive into Model Diagnostics
+
+### 9.1 Mathematical Principles of Bias-Variance Decomposition
+
+**Expected generalization error decomposition**:
+
+$$
+\mathbb{E}[(y - \hat{f}(x))^2] = \text{Bias}^2 + \text{Variance} + \text{Irreducible Error}
+$$
+
+where:
+
+- **Bias**: the gap between the expected value of the model's prediction and the true value
+  $$\text{Bias} = \mathbb{E}[\hat{f}(x)] - f(x)$$
+- **Variance**: the degree to which the model's predictions fluctuate
+  $$\text{Variance} = \mathbb{E}[(\hat{f}(x) - \mathbb{E}[\hat{f}(x)])^2]$$
+- **Irreducible error**: the noise inherent in the data itself
+
+**Practical application**:
+
+```python
+def bias_variance_decomposition(model, X_train, y_train, X_test, y_test, n_iterations=100):
+    """
+    通过Bootstrap采样估计偏差和方差
+    """
+    predictions = []
+
+    for i in range(n_iterations):
+        # Bootstrap采样
+        indices = np.random.choice(len(X_train), len(X_train), replace=True)
+        X_boot = X_train[indices]
+        y_boot = y_train[indices]
+
+        # 训练模型
+        model_copy = clone(model)
+        model_copy.fit(X_boot, y_boot)
+        predictions.append(model_copy.predict(X_test))
+
+    predictions = np.array(predictions)
+
+    # 计算偏差和方差
+    mean_prediction = predictions.mean(axis=0)
+    bias_squared = np.mean((mean_prediction - y_test) ** 2)
+    variance = np.mean(predictions.var(axis=0))
+
+    return bias_squared, variance
+
+# 使用示例
+from sklearn.base import clone
+bias_sq, var = bias_variance_decomposition(model, X_train, y_train, X_cv, y_cv)
+print(f"偏差²: {bias_sq:.4f}, 方差: {var:.4f}")
+```
+
+### 9.2 Geometric Interpretation of Regularization
+
+**L2 regularization (Ridge)**:
+
+```text
+# 目标函数
+J(w) = MSE(w) + λ||w||²
+
+# 等价于约束优化
+minimize MSE(w)
+subject to ||w||² ≤ t
+```
+
+**Geometric meaning**: In weight space, L2 regularization constrains the solution to a sphere, encouraging weights to be evenly distributed.
+
+**L1 regularization (Lasso)**:
+
+```text
+# 目标函数
+J(w) = MSE(w) + λ||w||₁
+
+# 等价于约束优化
+minimize MSE(w)
+subject to ||w||₁ ≤ t
+```
+
+**Geometric meaning**: L1 regularization constrains the solution to a diamond, which tends to produce sparse solutions (some weights become 0) and enables feature selection.
+
+**Comparative experiment**:
+
+```python
+from sklearn.linear_model import Ridge, Lasso
+
+# Ridge回归
+ridge = Ridge(alpha=0.1)
+ridge.fit(X_train, y_train)
+print("Ridge权重:", ridge.coef_)
+
+# Lasso回归
+lasso = Lasso(alpha=0.1)
+lasso.fit(X_train, y_train)
+print("Lasso权重:", lasso.coef_)
+print("非零权重数量:", np.sum(lasso.coef_ != 0))
+```
+
+### 9.3 Advanced Cross-Validation Techniques
+
+**K-fold cross-validation**:
+
+```python
+from sklearn.model_selection import KFold, cross_val_score
+
+# 5折交叉验证
+kfold = KFold(n_splits=5, shuffle=True, random_state=42)
+scores = cross_val_score(model, X, y, cv=kfold, scoring='neg_mean_squared_error')
+
+print(f"CV MSE: {-scores.mean():.4f} (+/- {scores.std():.4f})")
+```
+
+**Stratified K-fold (for classification)**:
+
+```python
+from sklearn.model_selection import StratifiedKFold
+
+# 保持类别比例的5折交叉验证
+skfold = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+scores = cross_val_score(model, X, y, cv=skfold, scoring='accuracy')
+```
+
+**Time series cross-validation**:
+
+```python
+from sklearn.model_selection import TimeSeriesSplit
+
+# 时间序列专用交叉验证（避免数据泄露）
+tscv = TimeSeriesSplit(n_splits=5)
+for train_idx, test_idx in tscv.split(X):
+    X_train_fold, X_test_fold = X[train_idx], X[test_idx]
+    y_train_fold, y_test_fold = y[train_idx], y[test_idx]
+    # 训练和评估
+```
+
+---
+
+<a name="10"></a>
+
+## 10 - Common Questions and Solutions
+
+### Question 1: How can I tell whether I need more data?
+
+**Learning curve diagnosis**:
+
+```python
+from sklearn.model_selection import learning_curve
+
+train_sizes, train_scores, val_scores = learning_curve(
+    model, X, y, cv=5,
+    train_sizes=np.linspace(0.1, 1.0, 10),
+    scoring='neg_mean_squared_error'
+)
+
+plt.plot(train_sizes, -train_scores.mean(axis=1), label='训练误差')
+plt.plot(train_sizes, -val_scores.mean(axis=1), label='验证误差')
+plt.xlabel('训练集大小')
+plt.ylabel('MSE')
+plt.legend()
+plt.show()
+```
+
+**Criteria**:
+
+- ✅ **More data is needed**: both training and validation errors are high and continue to decrease as data increases
+- ❌ **More data is not needed**: validation error has plateaued, and adding data brings no clear improvement
+
+### Question 2: How should I choose the regularization parameter λ?
+
+**Grid search**:
+
+```python
+from sklearn.model_selection import GridSearchCV
+
+param_grid = {'alpha': np.logspace(-4, 4, 20)}
+grid_search = GridSearchCV(Ridge(), param_grid, cv=5,
+                           scoring='neg_mean_squared_error')
+grid_search.fit(X_train, y_train)
+
+print(f"最优λ: {grid_search.best_params_['alpha']:.4f}")
+print(f"最优CV MSE: {-grid_search.best_score_:.4f}")
+```
+
+**Bayesian optimization** (more efficient):
+
+```python
+from skopt import BayesSearchCV
+
+bayes_search = BayesSearchCV(
+    Ridge(),
+    {'alpha': (1e-4, 1e4, 'log-uniform')},
+    n_iter=32,
+    cv=5,
+    scoring='neg_mean_squared_error'
+)
+bayes_search.fit(X_train, y_train)
+```
+
+### Question 3: What should I do if the neural network is severely overfitting?
+
+**Comprehensive solution**:
+
+```python
+from tensorflow.keras.layers import Dropout, BatchNormalization
+from tensorflow.keras.regularizers import l2
+from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau
+
+model = Sequential([
+    Dense(128, activation='relu', kernel_regularizer=l2(0.01)),
+    BatchNormalization(),  # 批归一化稳定训练
+    Dropout(0.3),          # 30%神经元随机失活
+
+    Dense(64, activation='relu', kernel_regularizer=l2(0.01)),
+    BatchNormalization(),
+    Dropout(0.2),
+
+    Dense(10, activation='softmax')
+])
+
+# 早停法
+early_stop = EarlyStopping(
+    monitor='val_loss',
+    patience=10,
+    restore_best_weights=True
+)
+
+# 学习率衰减
+lr_schedule = ReduceLROnPlateau(
+    monitor='val_loss',
+    factor=0.5,
+    patience=5,
+    min_lr=1e-6
+)
+
+model.compile(optimizer=Adam(learning_rate=0.001),
+              loss='sparse_categorical_crossentropy',
+              metrics=['accuracy'])
+
+history = model.fit(X_train, y_train,
+                    validation_data=(X_cv, y_cv),
+                    epochs=100,
+                    callbacks=[early_stop, lr_schedule])
+```
+
+### Question 4: What if polynomial features cause a dimensionality explosion?
+
+**Feature selection**:
+
+```python
+from sklearn.feature_selection import SelectKBest, f_regression
+
+# 生成多项式特征
+poly = PolynomialFeatures(degree=5)
+X_poly = poly.fit_transform(X)
+
+# 选择最重要的K个特征
+selector = SelectKBest(f_regression, k=20)
+X_selected = selector.fit_transform(X_poly, y)
+
+print(f"原始特征数: {X_poly.shape[1]}")
+print(f"选择后特征数: {X_selected.shape[1]}")
+```
+
+**Principal Component Analysis (PCA) dimensionality reduction**:
+
+```python
+from sklearn.decomposition import PCA
+
+pca = PCA(n_components=0.95)  # 保留95%方差
+X_pca = pca.fit_transform(X_poly)
+
+print(f"降维后特征数: {X_pca.shape[1]}")
+print(f"解释方差比: {pca.explained_variance_ratio_.sum():.2%}")
+```
+
+---
+
+<a name="11"></a>
+
+## 11 - Summary of Practical Tips
+
+### Model Evaluation Checklist
+
+```python
+# ✅ 数据分割检查
+assert len(X_train) + len(X_cv) + len(X_test) == len(X), "数据分割错误"
+assert 0.6 <= len(X_train)/len(X) <= 0.8, "训练集比例异常"
+
+# ✅ 数据泄露检查
+train_indices = set(range(len(X_train)))
+cv_indices = set(range(len(X_train), len(X_train)+len(X_cv)))
+assert train_indices.isdisjoint(cv_indices), "训练集和验证集有重叠！"
+
+# ✅ 特征缩放检查
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_cv_scaled = scaler.transform(X_cv)  # 注意：只用transform，不用fit
+assert np.abs(X_train_scaled.mean()) < 0.1, "特征未正确标准化"
+
+# ✅ 过拟合检查
+train_error = mean_squared_error(y_train, model.predict(X_train))
+cv_error = mean_squared_error(y_cv, model.predict(X_cv))
+if cv_error > 2 * train_error:
+    print("⚠️ 警告：模型可能过拟合！")
+```
+
+### Performance Optimization Tips
+
+1. **Vectorized computation** (avoid Python loops):
+
+   ```python
+   # ❌ 慢速循环
+   errors = []
+   for i in range(len(X)):
+       pred = model.predict(X[i:i+1])
+       errors.append((y[i] - pred) ** 2)
+
+   # ✅ 向量化
+   predictions = model.predict(X)
+   errors = (y - predictions) ** 2
+   ```
+
+2. **Batch prediction**:
+
+   ```python
+   # 神经网络批量预测更快
+   predictions = model.predict(X_test, batch_size=128)
+   ```
+
+3. **Cache intermediate results**:
+
+   ```python
+   from functools import lru_cache
+
+   @lru_cache(maxsize=128)
+   def compute_polynomial_features(degree):
+       poly = PolynomialFeatures(degree)
+       return poly.fit_transform(X_train)
+   ```
+
+### Directions for Further Learning
+
+- **Ensemble learning**: combining multiple models (Bagging, Boosting, Stacking)
+- **Automated machine learning (AutoML)**: using Auto-sklearn or TPOT for automatic hyperparameter tuning
+- **Regularization in deep learning**: Dropout, Batch Normalization, Layer Normalization
+- **Transfer learning**: leveraging pretrained models to speed up training
+
+---
+
+## Conclusion
+
+Congratulations on completing this hands-on blog post about machine learning model evaluation and improvement! Through this lesson, you've learned:
+
+- How to split data into training and test sets in order to distinguish underfitting from overfitting.
+- How to create training, cross-validation, and test sets so that you can train model parameters, tune model complexity, apply regularization, and evaluate the model's performance on unseen data.
+- How to compare training and cross-validation performance to gain insight into whether a model tends toward overfitting (high variance) or underfitting (high bias).
+
+---
+
+I hope this article has provided you with valuable tools and insights that will help you succeed in your future machine learning projects! If you'd like to explore further, try tuning your model's hyperparameters or experimenting with different datasets.
+
+The complete code is open-sourced in the [GitHub repository](https://github.com/kkkano/machine-learning-notebook/blob/main/C2/W3_%E6%9C%BA%E5%99%A8%E5%AD%A6%E4%B9%A0%E6%A8%A1%E5%9E%8B%E8%AF%84%E4%BC%B0%E4%B8%8E%E6%94%B9%E8%BF%9B.ipynb)
+
+**Some of the content and ideas in this article are based on the explanations given by [Andrew Ng](https://www.andrewng.org/) in the [Coursera Machine Learning course](https://www.coursera.org/learn/machine-learning). Many thanks to him for his outstanding contributions to the field of machine learning.**

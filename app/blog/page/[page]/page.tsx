@@ -1,27 +1,26 @@
 import ListLayout from '@/layouts/ListLayoutWithTags'
 import { toPostEntry } from '@/components/PostList'
-import { allCoreContent, sortPosts } from 'pliny/utils/contentlayer'
-import { allBlogs } from 'contentlayer/generated'
 import { notFound } from 'next/navigation'
 import { genPageMetadata } from 'app/seo'
+import { getLocale } from '@/lib/locale.server'
+import { getSortedLocalizedCorePosts } from '@/lib/posts'
+
+export const dynamic = 'force-dynamic'
 
 const POSTS_PER_PAGE = 5
 
 export async function generateMetadata(props: { params: Promise<{ page: string }> }) {
   const params = await props.params
-  return genPageMetadata({ title: `Blog · 第 ${params.page} 页` })
-}
-
-export const generateStaticParams = async () => {
-  const totalPages = Math.ceil(allBlogs.length / POSTS_PER_PAGE)
-  const paths = Array.from({ length: totalPages }, (_, i) => ({ page: (i + 1).toString() }))
-
-  return paths
+  const locale = await getLocale()
+  return genPageMetadata({
+    title: locale === 'en' ? `Blog · Page ${params.page}` : `Blog · 第 ${params.page} 页`,
+  })
 }
 
 export default async function Page(props: { params: Promise<{ page: string }> }) {
   const params = await props.params
-  const posts = allCoreContent(sortPosts(allBlogs))
+  const locale = await getLocale()
+  const posts = getSortedLocalizedCorePosts(locale)
   const pageNumber = parseInt(params.page as string)
   const totalPages = Math.ceil(posts.length / POSTS_PER_PAGE)
 
@@ -42,6 +41,7 @@ export default async function Page(props: { params: Promise<{ page: string }> })
       posts={initialDisplayPosts}
       initialDisplayPosts={initialDisplayPosts}
       pagination={pagination}
+      locale={locale}
     />
   )
 }

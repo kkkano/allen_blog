@@ -1,6 +1,8 @@
 import { ReactNode } from 'react'
 import { CoreContent } from 'pliny/utils/contentlayer'
-import type { Blog, Authors } from 'contentlayer/generated'
+import type { Authors } from 'contentlayer/generated'
+import type { AnyBlog } from '@/lib/posts'
+import { getMessages, type Locale } from '@/lib/i18n'
 import Comments from '@/components/Comments'
 import Link from '@/components/Link'
 import Icon, { Scrawl } from '@/components/Icon'
@@ -14,16 +16,27 @@ import ScrollTopAndComment from '@/components/ScrollTopAndComment'
 const editUrl = (path: string) => `${siteMetadata.siteRepo}/blob/main/data/${path}`
 
 interface LayoutProps {
-  content: CoreContent<Blog>
+  content: CoreContent<AnyBlog>
   authorDetails: CoreContent<Authors>[]
   next?: { path: string; title: string }
   prev?: { path: string; title: string }
+  locale?: Locale
+  untranslated?: boolean
   children: ReactNode
 }
 
-export default function PostLayout({ content, authorDetails, next, prev, children }: LayoutProps) {
-  const { filePath, path, date, title, tags } = content
+export default function PostLayout({
+  content,
+  authorDetails,
+  next,
+  prev,
+  locale = 'zh',
+  untranslated = false,
+  children,
+}: LayoutProps) {
+  const { filePath, path, title, tags } = content
   const basePath = path.split('/')[0]
+  const t = getMessages(locale)
 
   return (
     <article className="reading">
@@ -32,7 +45,7 @@ export default function PostLayout({ content, authorDetails, next, prev, childre
       <header className="article-head">
         <Link className="back" href={`/${basePath}`}>
           <Icon name="left" size={16} />
-          全部文章
+          {t.allPosts}
         </Link>
         <h1>
           {title}
@@ -55,13 +68,16 @@ export default function PostLayout({ content, authorDetails, next, prev, childre
               {author.name}
             </Link>
           ))}
-          <PostMeta post={content} />
+          <PostMeta post={content} locale={locale} />
         </div>
-        <PostTags tags={tags} />
+        <PostTags tags={tags} locale={locale} />
       </header>
       <div className="reader">
         <TOCSidebar />
         <div className="post-text" id="post-body">
+          {untranslated && t.untranslatedNotice && (
+            <p className="translation-notice">{t.untranslatedNotice}</p>
+          )}
           {children}
         </div>
       </div>
@@ -69,28 +85,28 @@ export default function PostLayout({ content, authorDetails, next, prev, childre
         <div className="references">
           <Link href={editUrl(filePath)}>
             <Icon name="github" size={17} />
-            查看原文
+            {t.viewSource}
           </Link>
           {siteMetadata.comments && (
             <Link
               href={`${siteMetadata.siteRepo}/discussions?discussions_q=${encodeURIComponent(path)}`}
             >
               <Icon name="chat" size={17} />
-              查看讨论
+              {t.viewDiscussion}
               <Icon name="upRight" size={15} />
             </Link>
           )}
         </div>
         {siteMetadata.comments && (
-          <section aria-label="评论" className="discussion" id="comment">
+          <section aria-label={t.commentsAria} className="discussion" id="comment">
             <Comments />
           </section>
         )}
         {(next || prev) && (
-          <nav className="neighbors" aria-label="相邻文章">
+          <nav className="neighbors" aria-label={t.neighborsAria}>
             {prev ? (
               <Link href={`/${prev.path}`}>
-                <small>上一篇</small>
+                <small>{t.prevPost}</small>
                 {prev.title}
               </Link>
             ) : (
@@ -98,7 +114,7 @@ export default function PostLayout({ content, authorDetails, next, prev, childre
             )}
             {next ? (
               <Link href={`/${next.path}`}>
-                <small>下一篇</small>
+                <small>{t.nextPost}</small>
                 {next.title}
               </Link>
             ) : (

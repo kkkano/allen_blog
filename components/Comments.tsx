@@ -3,11 +3,13 @@
 import dynamic from 'next/dynamic'
 import { useEffect, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
+import { useLocale } from './LocaleProvider'
 
 const Giscus = dynamic(() => import('@giscus/react'), { ssr: false })
 
 const Comments = () => {
   const { theme, resolvedTheme } = useTheme()
+  const { locale } = useLocale()
   const containerRef = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)
   const commentsTheme = theme === 'dark' || resolvedTheme === 'dark' ? 'dark' : 'light'
@@ -46,7 +48,7 @@ const Comments = () => {
           emitMetadata="0"
           inputPosition="bottom"
           theme={commentsTheme}
-          lang="en"
+          lang={locale === 'en' ? 'en' : 'zh-CN'}
           loading="lazy"
         />
       )}

@@ -1,0 +1,1155 @@
+---
+title: 'LangGraph Reflection Agents: A Complete Guide from Theory to Practice'
+date: '2025-12-25'
+tags:
+  - LangChain
+  - LangGraph
+  - AI Agent
+  - Reflection
+  - LLM
+draft: false
+summary: >-
+  A deep dive into Reflection Agents in LangGraph, covering the three core
+  approaches—Basic Reflection, Reflexion, and LATS—along with a comparison to
+  ReAct. Includes complete code examples and hands-on guidance.
+authors:
+  - allen
+sourceHash: e2559578b4326b2e
+---
+## What Is Reflection, and Why Use It?
+
+The core idea behind Reflection Agents is to have the model "critique and rewrite itself after generating," using multiple rounds of iteration to push an answer from "usable" to "better."
+
+<IframeEmbed
+  src="/visualizations/langgraph-reflection-loop.html"
+  minHeight={760}
+  title="LangGraph Reflection Loop Visualizer"
+/>
+
+Take a look at the visualization below first: each round adds token consumption and latency, but it usually buys you higher quality and a more stable reasoning chain.
+
+
+## The Complete Guide to LangGraph Reflection Agents
+
+> **Teach AI to look before it leaps** — significantly improve LLM output quality through a self-reflection mechanism
+
+
+## Introduction
+
+When working with LLMs, have you ever run into these problems?
+
+- Output quality varies wildly from one generation to the next
+- Complex tasks easily go wrong, and the model can't correct itself
+- There's no mechanism for verifying the result
+
+**Reflection Agents** are exactly the key technique for solving these problems. They give LLMs the ability to "examine themselves," iteratively improving output quality.
+
+This article draws on the official LangGraph documentation [<sup>1</sup>](https://langchain-ai.github.io/langgraph/) and the LangChain blog [<sup>2</sup>](https://blog.langchain.com/reflection-agents/) to systematically lay out the core concepts and implementation approaches of Reflection Agents.
+
+---
+
+
+## What Are Reflection Agents?
+
+### Core Idea
+
+Reflection Agents are inspired by **dual-process theory** from cognitive psychology:
+
+```mermaid
+graph LR
+    subgraph Traditional approach
+        A[User input] --> B[LLM outputs directly]
+    end
+
+    subgraph Reflection approach
+        C[User input] --> D[System 1: rapid generation]
+        D --> E[System 2: reflection and refinement]
+        E --> F[High-quality output]
+        E -.->|iterate| D
+    end
+
+    style D fill:#ffcccc
+    style E fill:#ccffcc
+    style F fill:#ccccff
+```
+
+| System       | Characteristics                              | Corresponding stage    |
+| :----------- | :------------------------------------------- | :--------------------- |
+| **System 1** | Fast, intuitive, automatic                   | Initial generation     |
+| **System 2** | Slow, analytical, deliberate                 | Reflection and revision |
+
+### Core Trade-offs
+
+> 💡 **The essence**: trading extra compute time for higher output quality
+
+| Advantages                              | Costs                        |
+| :-------------------------------------- | :--------------------------- |
+| ✅ Significantly better output quality  | ⏱️ Increased response latency |
+| ✅ Lower error rate                     | 💰 Higher token consumption   |
+| ✅ Well suited to complex reasoning     | 🔄 Requires multiple rounds   |
+
+**Where it fits**: non-real-time tasks where quality comes first — content creation, code generation, complex analysis, and so on.
+
+---
+
+## A Detailed Look at Three Reflection Techniques
+
+LangGraph provides three Reflection implementations, ranging from simple to complex:
+
+| Technique | Complexity | Core Characteristics | Use Cases |
+| :--- | :--- | :--- | :--- |
+| **Basic Reflection** | ⭐ | Simple generate-reflect loop | Rapid prototyping, simple tasks |
+| **Reflexion** | ⭐⭐ | Reflection with external tool validation | Tasks requiring factual accuracy |
+| **LATS** | ⭐⭐⭐ | Tree search + reflection + backtracking | Complex reasoning with high accuracy requirements |
+
+---
+
+### 1️⃣ Basic Reflection (The Basics)
+
+#### How It Works
+
+The simplest reflection pattern: **Generate → Reflect → Improve → Loop**
+
+```mermaid
+graph TD
+    A[👤 用户请求] --> B[🤖 Generator: 生成回答]
+    B --> C{🔄 达到迭代上限?}
+    C -->|否| D[🔍 Reflector: 批评/建议]
+    D --> B
+    C -->|是| E[✅ 输出最终答案]
+
+    style A fill:#e1f5fe
+    style B fill:#fff3e0
+    style D fill:#f3e5f5
+    style E fill:#e8f5e9
+```
+
+#### Core Characteristics
+
+| Pros | Cons |
+| :--- | :--- |
+| ✅ Simple to implement and easy to understand | ❌ Reflection has no external grounding and may be subjective |
+| ✅ Multiple rounds of improvement | ❌ May fall into a "self-satisfaction" bias |
+| ✅ Can reflect using different roles | ❌ Cannot verify output correctness |
+
+#### LangGraph Implementation
+
+```python
+from typing import Annotated
+from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_openai import ChatOpenAI
+from langgraph.graph import StateGraph, START, END
+from langgraph.graph.message import add_messages
+from typing_extensions import TypedDict
+
+# 定义状态
+class State(TypedDict):
+    messages: Annotated[list[BaseMessage], add_messages]
+
+# 初始化 LLM
+llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.7)
+
+# 生成器 Prompt
+generate_prompt = ChatPromptTemplate.from_messages([
+    ("system", """你是一位专业的内容创作者。
+请根据用户的请求生成高质量的内容。
+如果收到修改建议，请据此改进你的输出。"""),
+    MessagesPlaceholder(variable_name="messages"),
+])
+
+# 反思器 Prompt
+reflect_prompt = ChatPromptTemplate.from_messages([
+    ("system", """你是一位严格的内容审核专家。
+请对以下内容进行批判性分析，指出：
+1. 内容的优点
+2. 存在的问题或不足
+3. 具体的改进建议
+
+请直接给出建设性的反馈，不要客套。"""),
+    MessagesPlaceholder(variable_name="messages"),
+])
+
+# 创建链
+generate_chain = generate_prompt | llm
+reflect_chain = reflect_prompt | llm
+
+# 定义节点函数
+def generation_node(state: State) -> dict:
+    """生成节点：产出内容"""
+    response = generate_chain.invoke({"messages": state["messages"]})
+    return {"messages": [response]}
+
+def reflection_node(state: State) -> dict:
+    """反思节点：批评并给出改进建议"""
+    response = reflect_chain.invoke({"messages": state["messages"]})
+    # 关键技巧：将反思结果伪装成 HumanMessage
+    # 这样 LLM 会更重视这些反馈
+    return {"messages": [HumanMessage(content=response.content)]}
+
+# 定义条件边：控制循环次数
+def should_continue(state: State) -> str:
+    """判断是否继续迭代"""
+    # 每轮循环产生 2 条消息（生成 + 反思）
+    # 6 条消息 = 3 轮迭代
+    if len(state["messages"]) > 6:
+        return END
+    return "reflect"
+
+# 构建图
+graph_builder = StateGraph(State)
+
+# 添加节点
+graph_builder.add_node("generate", generation_node)
+graph_builder.add_node("reflect", reflection_node)
+
+# 添加边
+graph_builder.add_edge(START, "generate")
+graph_builder.add_conditional_edges("generate", should_continue)
+graph_builder.add_edge("reflect", "generate")
+
+# 编译图
+graph = graph_builder.compile()
+```
+
+#### Usage Example
+
+```python
+# 执行反思循环
+inputs = {
+    "messages": [
+        HumanMessage(content="请写一条关于 LangChain 的推文，要求专业且有吸引力")
+    ]
+}
+
+# 运行并获取结果
+result = graph.invoke(inputs)
+
+# 输出最终结果
+print("=== 最终输出 ===")
+print(result["messages"][-1].content)
+
+# 查看完整迭代过程
+print("\n=== 迭代过程 ===")
+for i, msg in enumerate(result["messages"]):
+    role = "用户" if isinstance(msg, HumanMessage) else "AI"
+    print(f"\n[{i+1}] {role}:")
+    print(msg.content[:200] + "..." if len(msg.content) > 200 else msg.content)
+```
+
+> 💡 **Key Tip**: Wrapping the reflection result as a `HumanMessage` instead of an `AIMessage` makes the LLM pay more attention to that feedback, because models are generally more sensitive to "user input".
+
+---
+
+### 2️⃣ Reflexion (Verified Reflection)
+
+#### Paper Background
+
+> 📄 **Paper**: Reflexion: Language Agents with Verbal Reinforcement Learning [<sup>3</sup>](https://arxiv.org/abs/2303.11366)
+
+Reflexion builds on Basic Reflection by adding **external tool validation**, so reflection is grounded in evidence.
+
+#### How It Works
+
+```mermaid
+graph TD
+    A[📝 Draft: 生成初稿 + 规划查询] --> B[🔧 Execute: 执行工具验证]
+    B --> C[📊 Revise: 基于证据修订]
+    C --> D{🔄 继续迭代?}
+    D -->|是| B
+    D -->|否| E[✅ 输出最终结果]
+
+    style A fill:#fff3e0
+    style B fill:#e3f2fd
+    style C fill:#f3e5f5
+    style E fill:#e8f5e9
+```
+
+#### Differences from Basic Reflection
+
+| Dimension | Basic Reflection | Reflexion |
+| :--- | :--- | :--- |
+| **Basis for Reflection** | LLM self-evaluation | External tool validation results |
+| **Reliability** | May be subjective | Backed by evidence |
+| **Use Cases** | Creative tasks | Tasks with high factual accuracy requirements |
+| **Complexity** | Low | Medium |
+
+#### LangGraph Implementation
+
+```python
+from typing import Annotated, List
+from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
+from langchain_core.tools import tool
+from langchain_openai import ChatOpenAI
+from langgraph.graph import StateGraph, START, END
+from langgraph.graph.message import add_messages
+from langgraph.prebuilt import ToolNode
+from typing_extensions import TypedDict
+
+# 定义工具（示例：搜索工具）
+@tool
+def search_tool(query: str) -> str:
+    """搜索相关信息进行验证"""
+    # 实际应用中接入真实搜索 API
+    return f"搜索结果：关于 '{query}' 的验证信息..."
+
+@tool
+def fact_check_tool(statement: str) -> str:
+    """事实核查工具"""
+    # 实际应用中接入事实核查服务
+    return f"核查结果：'{statement}' 的准确性分析..."
+
+tools = [search_tool, fact_check_tool]
+
+# 定义状态
+class ReflexionState(TypedDict):
+    messages: Annotated[list[BaseMessage], add_messages]
+    draft: str
+    search_queries: List[str]
+    revision_number: int
+
+# 初始化带工具的 LLM
+llm = ChatOpenAI(model="gpt-4o-mini").bind_tools(tools)
+
+# 节点函数
+def draft_node(state: ReflexionState) -> dict:
+    """生成初稿并规划需要验证的查询"""
+    # 生成初稿的逻辑
+    response = llm.invoke(state["messages"])
+    return {
+        "messages": [response],
+        "draft": response.content,
+        "revision_number": state.get("revision_number", 0) + 1
+    }
+
+def execute_tools_node(state: ReflexionState) -> dict:
+    """执行工具进行验证"""
+    tool_node = ToolNode(tools)
+    return tool_node.invoke(state)
+
+def revise_node(state: ReflexionState) -> dict:
+    """基于工具结果修订内容"""
+    revision_prompt = f"""
+    基于以下验证结果，修订你的回答：
+
+    原始草稿：{state['draft']}
+
+    请根据工具返回的信息进行修正和完善。
+    """
+    response = llm.invoke(state["messages"] + [HumanMessage(content=revision_prompt)])
+    return {"messages": [response], "draft": response.content}
+
+def should_continue(state: ReflexionState) -> str:
+    """判断是否继续迭代"""
+    if state.get("revision_number", 0) >= 3:
+        return END
+    return "execute_tools"
+
+# 构建图
+graph_builder = StateGraph(ReflexionState)
+
+graph_builder.add_node("draft", draft_node)
+graph_builder.add_node("execute_tools", execute_tools_node)
+graph_builder.add_node("revise", revise_node)
+
+graph_builder.add_edge(START, "draft")
+graph_builder.add_edge("draft", "execute_tools")
+graph_builder.add_edge("execute_tools", "revise")
+graph_builder.add_conditional_edges("revise", should_continue)
+
+graph = graph_builder.compile()
+```
+
+#### Key Advantages
+
+| Advantage | Description |
+| :--- | :--- |
+| ✅ External data supports reflection | It is no longer "talking to itself" |
+| ✅ Can produce citations/sources | Increases credibility |
+| ✅ Improvements are more reliable | Based on facts, not guesswork |
+
+#### Limitations
+
+| Limitation | Description |
+| :--- | :--- |
+| ❌ Single-path execution | Early errors can affect later steps |
+| ❌ No backtracking mechanism | Cannot undo incorrect decisions |
+| ❌ Depends on tool quality | Inaccurate tools affect results |
+
+---
+
+### 3️⃣ LATS (Language Agent Tree Search)
+
+#### Paper Background
+
+> 📄 **Paper**: Language Agent Tree Search Unifies Reasoning Acting and Planning in Language Models [<sup>4</sup>](https://arxiv.org/abs/2310.04406)
+
+LATS is currently the most powerful Reflection technique, combining **Monte Carlo Tree Search (MCTS)**, **reflection**, and **backtracking**.
+
+#### How It Works
+
+```mermaid
+graph TD
+    A[🌳 根节点] --> B[1️⃣ Select: UCT选择最优节点]
+    B --> C[2️⃣ Expand: 生成N个候选行动]
+    C --> D[3️⃣ Simulate: 执行行动]
+    D --> E[4️⃣ Reflect: 反思并评分]
+    E --> F[5️⃣ Backpropagate: 回传更新分数]
+    F --> G{找到解决方案?}
+    G -->|否| B
+    G -->|是| H[✅ 输出最优路径]
+
+    style A fill:#fff9c4
+    style B fill:#e3f2fd
+    style C fill:#f3e5f5
+    style D fill:#fff3e0
+    style E fill:#e8f5e9
+    style H fill:#c8e6c9
+```
+
+#### The Five Core Steps of LATS
+
+| Step | Name | Description |
+| :--- | :--- | :--- |
+| 1️⃣ | **Select** | Use the UCT formula to select the most promising node |
+| 2️⃣ | **Expand** | Generate multiple candidate actions from the selected node |
+| 3️⃣ | **Simulate** | Execute the action and obtain results |
+| 4️⃣ | **Reflect** | Reflect on and score the results |
+| 5️⃣ | **Backpropagate** | Propagate scores back to update the entire tree |
+
+#### Comprehensive Comparison with Other Methods
+
+| Method | Reasoning | Planning | Reflection | Search | Backtracking |
+| :--- | :--: | :--: | :--: | :--: | :--: |
+| **ReAct** | ✅ | ❌ | ❌ | ❌ | ❌ |
+| **Reflexion** | ✅ | ❌ | ✅ | ❌ | ❌ |
+| **Tree of Thoughts** | ✅ | ✅ | ❌ | ✅ | ❌ |
+| **Plan-and-Execute** | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **LATS** | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+#### LangGraph Implementation
+
+```python
+from typing import Optional, List, Annotated
+from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_openai import ChatOpenAI
+from langgraph.graph import StateGraph, START, END
+from langgraph.graph.message import add_messages
+from typing_extensions import TypedDict
+import math
+
+# 定义树节点
+class TreeNode:
+    def __init__(
+        self,
+        messages: List[BaseMessage],
+        reflection: str = "",
+        parent: Optional["TreeNode"] = None
+    ):
+        self.messages = messages
+        self.reflection = reflection
+        self.parent = parent
+        self.children: List["TreeNode"] = []
+        self.value = 0.0  # 节点价值
+        self.visits = 0   # 访问次数
+        self.is_solved = False
+        self.depth = parent.depth + 1 if parent else 0
+
+    @property
+    def height(self) -> int:
+        """计算树的高度"""
+        if not self.children:
+            return self.depth
+        return max(child.height for child in self.children)
+
+    def upper_confidence_bound(self, exploration_weight: float = 1.414) -> float:
+        """计算 UCT 分数用于节点选择"""
+        if self.visits == 0:
+            return float('inf')
+        avg_reward = self.value / self.visits
+        exploration = exploration_weight * math.sqrt(math.log(self.parent.visits) / self.visits)
+        return avg_reward + exploration
+
+    def best_child(self) -> "TreeNode":
+        """选择最优子节点"""
+        return max(self.children, key=lambda c: c.upper_confidence_bound())
+
+    def backpropagate(self, score: float):
+        """回传分数"""
+        node = self
+        while node:
+            node.visits += 1
+            node.value = (node.value * (node.visits - 1) + score) / node.visits  # Incremental average
+            node = node.parent
+
+# 定义状态
+class TreeState(TypedDict):
+    root: TreeNode
+    input: str
+
+# 初始化 LLM
+llm = ChatOpenAI(model="gpt-4o-mini")
+
+# 节点函数
+def generate_initial_response(state: TreeState) -> dict:
+    """生成初始响应，创建根节点"""
+    input_message = HumanMessage(content=state["input"])
+    response = llm.invoke([input_message])
+
+    root = TreeNode(
+        messages=[input_message, response],
+        reflection=""
+    )
+    return {"root": root}
+
+def select_node(root: TreeNode) -> TreeNode:
+    """选择要扩展的节点"""
+    node = root
+    while node.children:
+        node = node.best_child()
+    return node
+
+def expand_node(state: TreeState) -> dict:
+    """扩展节点：生成多个候选方案"""
+    root = state["root"]
+    node = select_node(root)
+
+    # 生成多个候选响应
+    num_candidates = 3
+    for _ in range(num_candidates):
+        response = llm.invoke(node.messages)
+
+        # 反思并评分
+        reflection_prompt = f"""
+        评估以下回答的质量（1-10分）并给出改进建议：
+        {response.content}
+        """
+        reflection = llm.invoke([HumanMessage(content=reflection_prompt)])
+
+        # 创建子节点
+        child = TreeNode(
+            messages=node.messages + [response],
+            reflection=reflection.content,
+            parent=node
+        )
+        node.children.append(child)
+
+        # 解析分数并回传
+        score = parse_score(reflection.content)  # 自定义解析函数
+        child.backpropagate(score)
+
+        # 检查是否解决
+        if score >= 8:
+            child.is_solved = True
+
+    return {"root": root}
+
+def parse_score(reflection: str) -> float:
+    """从反思中解析分数"""
+    # 简化实现，实际应用中需要更robust的解析
+    import re
+    match = re.search(r'(\d+)/10|(\d+)分', reflection)
+    if match:
+        return float(match.group(1) or match.group(2)) / 10
+    return 0.5
+
+def should_loop(state: TreeState) -> str:
+    """判断是否继续搜索"""
+    root = state["root"]
+
+    # 找到解决方案或达到深度限制
+    if root.is_solved or root.height > 5:
+        return END
+    return "expand"
+
+# 构建图
+graph_builder = StateGraph(TreeState)
+
+graph_builder.add_node("start", generate_initial_response)
+graph_builder.add_node("expand", expand_node)
+
+graph_builder.add_edge(START, "start")
+graph_builder.add_conditional_edges("start", should_loop)
+graph_builder.add_conditional_edges("expand", should_loop)
+
+graph = graph_builder.compile()
+```
+
+#### When to Use LATS
+
+| Scenario | Reason |
+| :--- | :--- |
+| 🧑‍💻 **Code Generation** | Can be verified with test cases and supports backtracking to correct errors |
+| 🔢 **Mathematical Reasoning** | Can verify answer correctness and explore multiple solution paths |
+| 🧩 **Complex Planning** | Requires multi-step reasoning and allows trial and error |
+| 🎯 **High-Accuracy Tasks** | Extremely high quality requirements justify more compute |
+
+---
+
+## ReAct vs Reflection vs Reflexion
+
+These three concepts are easy to confuse, so let’s clarify their differences once and for all:
+
+### One-sentence distinction
+
+| Method         | One-sentence description                                      |
+| :------------- | :------------------------------------------------------------ |
+| **ReAct**      | Think and act as you go; use tools to complete the task       |
+| **Reflection** | Finish, then revisit and revise; self-critique to improve     |
+| **Reflexion**  | Finish, check evidence, and revise; validate with tools first |
+
+### Detailed comparison
+
+| Dimension               | ReAct                             | Reflection                         | Reflexion                            |
+| :---------------------- | :-------------------------------- | :--------------------------------- | :----------------------------------- |
+| **Purpose**             | Complete the task                 | Improve output quality             | Improve quality + verify accuracy    |
+| **Core actions**        | Think → Act → Observe             | Generate → Reflect → Improve       | Generate → Verify → Revise           |
+| **Tool use**            | ✅ Required                       | ❌ Not used                        | ✅ Required                          |
+| **External validation** | ✅ Observation via tools          | ❌ Self-critique only              | ✅ Validation via tools              |
+| **Revise output**       | ❌ Only moves forward             | ✅ Iterative improvement           | ✅ Iterative improvement             |
+| **Typical loop**        | Think→Act→Observe                 | Generate→Reflect→Improve           | Generate→Verify→Revise               |
+
+### Flow comparison diagram
+
+```mermaid
+graph TB
+    subgraph ReAct["🔄 ReAct"]
+        R1[💭 Thought] --> R2[⚡ Action]
+        R2 --> R3[👁️ Observation]
+        R3 --> R1
+    end
+
+    subgraph Reflection["🪞 Reflection"]
+        F1[📝 Generate] --> F2[🔍 Reflect]
+        F2 --> F3[✨ Improve]
+        F3 --> F1
+    end
+
+    subgraph Reflexion["🔬 Reflexion"]
+        X1[📝 Generate] --> X2[🔧 Verify with Tools]
+        X2 --> X3[📊 Revise]
+        X3 --> X1
+    end
+
+    style R1 fill:#e3f2fd
+    style R2 fill:#fff3e0
+    style R3 fill:#e8f5e9
+    style F1 fill:#fff3e0
+    style F2 fill:#f3e5f5
+    style F3 fill:#e8f5e9
+    style X1 fill:#fff3e0
+    style X2 fill:#e3f2fd
+    style X3 fill:#e8f5e9
+```
+
+### Everyday analogy
+
+| Method         | Analogy                                                               |
+| :------------- | :-------------------------------------------------------------------- |
+| **ReAct**      | 🚗 Driving while checking the navigation and adjusting to traffic     |
+| **Reflection** | 📝 Reviewing and revising your essay yourself after writing it        |
+| **Reflexion**  | 📚 Checking sources to verify facts, then revising your essay         |
+
+### Relationship summary
+
+```
+Reflexion = Reflection + ReAct 的工具验证能力
+```
+
+### Selection guide
+
+| Scenario                                     | Recommended approach |
+| :------------------------------------------- | :------------------- |
+| Need to call APIs or search for information  | ReAct                |
+| Creative writing, content optimization       | Reflection           |
+| Content generation requiring factual accuracy | Reflexion           |
+| Complex reasoning, code generation           | LATS                 |
+
+---
+
+
+## Combining the three
+
+In practice, these three techniques can be combined in a modular way so each can play to its strengths:
+
+### Combination patterns
+
+| Combination                  | Advantages                                      | Use cases                           |
+| :--------------------------- | :---------------------------------------------- | :---------------------------------- |
+| **ReAct + Reflection**       | Reflect after execution to improve strategy     | Complex multi-step tasks            |
+| **Reflection + Reflexion**   | Self-reflect first, then verify                 | High-quality content generation     |
+| **All three combined**       | Most comprehensive capabilities                 | Scenarios with high accuracy needs  |
+| **LATS**                     | All combined + tree search + backtracking       | Code/math reasoning                 |
+
+### Example combined architecture
+
+```mermaid
+graph TD
+    A[用户输入] --> B[ReAct: 收集信息]
+    B --> C[Reflection: 自我评估]
+    C --> D{质量达标?}
+    D -->|否| E[Reflexion: 工具验证]
+    E --> C
+    D -->|是| F[输出结果]
+
+    style A fill:#e1f5fe
+    style B fill:#fff3e0
+    style C fill:#f3e5f5
+    style E fill:#e3f2fd
+    style F fill:#e8f5e9
+```
+
+---
+
+
+## AgentExecutor vs LangGraph
+
+### Background
+
+In LangChain v0.1, `AgentExecutor` was the primary way to run agents. In v0.3, however, the official recommendation is to use **LangGraph** to build more flexible agents.
+
+> ⚠️ **Note**: `AgentExecutor` is now marked as **legacy**. For new projects, use LangGraph directly.
+
+### Key differences
+
+| Aspect                   | AgentExecutor            | LangGraph                          |
+| :----------------------- | :----------------------- | :--------------------------------- |
+| **Intermediate state**   | 🔒 Hidden internally     | 👁️ Explicit and inspectable        |
+| **Control flow**         | 📦 Fixed loop pattern    | 🎨 Custom nodes and edges          |
+| **Pause/resume**         | ❌ Not supported         | ✅ Checkpoint support              |
+| **Human intervention**   | 😰 Difficult             | ✅ Native Interrupt support        |
+| **Customization**        | 🔧 Requires rewriting lots of code | ✅ Simply add nodes/edges |
+| **Debugging difficulty** | 😰 Black box, hard to debug | ✅ Visual flow diagram          |
+
+### Why choose LangGraph?
+
+```mermaid
+graph LR
+    subgraph AgentExecutor["📦 AgentExecutor (Legacy)"]
+        A1[输入] --> A2[黑盒循环]
+        A2 --> A3[输出]
+    end
+
+    subgraph LangGraph["🎨 LangGraph (推荐)"]
+        B1[输入] --> B2[节点1]
+        B2 --> B3{条件}
+        B3 -->|路径A| B4[节点2]
+        B3 -->|路径B| B5[节点3]
+        B4 --> B6[输出]
+        B5 --> B6
+    end
+
+    style A2 fill:#ffcccc
+    style B2 fill:#ccffcc
+    style B4 fill:#ccffcc
+    style B5 fill:#ccffcc
+```
+
+### LangGraph human-in-the-loop example
+
+```python
+from langgraph.graph import StateGraph, START, END
+from langgraph.checkpoint.memory import MemorySaver
+
+# 构建图
+graph_builder = StateGraph(State)
+graph_builder.add_node("agent", agent_node)
+graph_builder.add_node("tools", tool_node)
+graph_builder.add_edge(START, "agent")
+graph_builder.add_conditional_edges("agent", should_continue)
+graph_builder.add_edge("tools", "agent")
+
+# 关键：添加检查点和中断点
+memory = MemorySaver()
+graph = graph_builder.compile(
+    checkpointer=memory,
+    interrupt_before=["tools"]  # 在执行工具前暂停，等待人工确认
+)
+
+# 执行时可以暂停和恢复
+config = {"configurable": {"thread_id": "1"}}
+result = graph.invoke(inputs, config)
+
+# 人工确认后继续执行
+result = graph.invoke(None, config)  # 传入 None 继续执行
+```
+
+### LangSmith vs LangGraph
+
+| Tool          | Role          | Features                                      |
+| :------------ | :------------ | :-------------------------------------------- |
+| **LangSmith** | Observability | Trace calls, inspect logs, debug              |
+| **LangGraph** | Controllability | Custom flows, state management, human intervention |
+
+> 💡 **Tip**: They work best together. LangSmith helps you "see clearly" what happened, while LangGraph helps you "control" where the flow goes.
+
+---
+
+
+## Full walkthrough: Tweet optimization agent
+
+Let’s tie all the concepts together with a complete example: building an agent that can improve its own tweets.
+
+### Requirements analysis
+
+- Input: a tweet draft or topic provided by the user
+- Output: a high-quality tweet after multiple rounds of optimization
+- Features: automatic reflection, iterative improvement, controllable iteration count
+
+### Full code
+
+```python
+"""
+推文优化 Agent - 基于 LangGraph 的 Reflection 实现
+"""
+
+from typing import Annotated, Literal
+from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_openai import ChatOpenAI
+from langgraph.graph import StateGraph, START, END
+from langgraph.graph.message import add_messages
+from typing_extensions import TypedDict
+from dotenv import load_dotenv
+
+# 加载环境变量
+load_dotenv()
+
+# ============ 1. 定义状态 ============
+class State(TypedDict):
+    messages: Annotated[list[BaseMessage], add_messages]
+
+# ============ 2. 初始化 LLM ============
+llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.7)
+
+# ============ 3. 定义 Prompts ============
+# 生成器 Prompt
+GENERATOR_SYSTEM_PROMPT = """你是一位专业的社交媒体内容创作者，擅长撰写引人注目的推文。
+
+你的任务是根据用户的请求生成或优化推文。
+
+要求：
+1. 推文长度控制在 280 字符以内
+2. 使用恰当的 emoji 增加吸引力
+3. 包含相关的 hashtag
+4. 语言简洁有力，有号召力
+5. 如果收到修改建议，请认真采纳并改进
+
+请直接输出推文内容，不要有多余的解释。"""
+
+generate_prompt = ChatPromptTemplate.from_messages([
+    ("system", GENERATOR_SYSTEM_PROMPT),
+    MessagesPlaceholder(variable_name="messages"),
+])
+
+# 反思器 Prompt
+REFLECTOR_SYSTEM_PROMPT = """你是一位资深的社交媒体运营专家和内容审核员。
+
+你的任务是对推文进行专业的批判性分析。
+
+请从以下维度进行评估：
+1. **吸引力**：标题/开头是否抓人眼球？
+2. **清晰度**：信息传达是否清晰？
+3. **行动号召**：是否有明确的 CTA？
+4. **格式规范**：长度、emoji、hashtag 使用是否恰当？
+5. **专业性**：内容是否准确、专业？
+
+请给出：
+- 当前版本的优点（1-2 点）
+- 需要改进的地方（2-3 点具体建议）
+- 改进后的预期效果
+
+注意：请直接给出建设性反馈，不要客套。"""
+
+reflect_prompt = ChatPromptTemplate.from_messages([
+    ("system", REFLECTOR_SYSTEM_PROMPT),
+    MessagesPlaceholder(variable_name="messages"),
+])
+
+# ============ 4. 创建链 ============
+generate_chain = generate_prompt | llm
+reflect_chain = reflect_prompt | llm
+
+# ============ 5. 定义节点函数 ============
+def generation_node(state: State) -> dict:
+    """
+    生成节点：产出推文内容
+    """
+    print("🤖 [Generator] 正在生成/优化推文...")
+    response = generate_chain.invoke({"messages": state["messages"]})
+    print(f"📝 生成结果: {response.content[:100]}...")
+    return {"messages": [response]}
+
+def reflection_node(state: State) -> dict:
+    """
+    反思节点：批评并给出改进建议
+
+    关键技巧：将反思结果包装成 HumanMessage
+    这样 LLM 会更重视这些反馈
+    """
+    print("🔍 [Reflector] 正在分析推文质量...")
+    response = reflect_chain.invoke({"messages": state["messages"]})
+    print(f"💡 反思结果: {response.content[:100]}...")
+
+    # 关键：伪装成用户消息，增强 LLM 对反馈的重视
+    return {"messages": [HumanMessage(content=response.content)]}
+
+# ============ 6. 定义条件边 ============
+MAX_ITERATIONS = 3  # 最大迭代次数
+
+def should_continue(state: State) -> Literal["reflect", "__end__"]:
+    """
+    判断是否继续迭代
+
+    策略：基于消息数量控制
+    - 每轮迭代产生 2 条消息（生成 + 反思）
+    - 初始有 1 条用户消息
+    - 所以 n 轮后有 1 + 2n 条消息
+    """
+    num_messages = len(state["messages"])
+    num_iterations = (num_messages - 1) // 2
+
+    print(f"🔄 当前迭代轮次: {num_iterations}/{MAX_ITERATIONS}")
+
+    if num_iterations >= MAX_ITERATIONS:
+        print("✅ 达到最大迭代次数，输出最终结果")
+        return END
+
+    return "reflect"
+
+# ============ 7. 构建图 ============
+def build_graph():
+    """构建 LangGraph 工作流"""
+    graph_builder = StateGraph(State)
+
+    # 添加节点
+    graph_builder.add_node("generate", generation_node)
+    graph_builder.add_node("reflect", reflection_node)
+
+    # 添加边
+    graph_builder.add_edge(START, "generate")
+    graph_builder.add_conditional_edges("generate", should_continue)
+    graph_builder.add_edge("reflect", "generate")
+
+    # 编译
+    return graph_builder.compile()
+
+# ============ 8. 主函数 ============
+def optimize_tweet(user_input: str) -> str:
+    """
+    优化推文的主函数
+
+    Args:
+        user_input: 用户输入的推文草稿或主题
+
+    Returns:
+        优化后的推文
+    """
+    graph = build_graph()
+
+    # 准备输入
+    inputs = {
+        "messages": [HumanMessage(content=user_input)]
+    }
+
+    print("=" * 50)
+    print("🚀 开始推文优化流程")
+    print("=" * 50)
+
+    # 执行
+    result = graph.invoke(inputs)
+
+    print("=" * 50)
+    print("🎉 优化完成！")
+    print("=" * 50)
+
+    # 返回最终结果（最后一条 AI 消息）
+    final_message = result["messages"][-1]
+    return final_message.content
+
+def show_iteration_history(user_input: str):
+    """
+    展示完整的迭代历史
+    """
+    graph = build_graph()
+
+    inputs = {
+        "messages": [HumanMessage(content=user_input)]
+    }
+
+    result = graph.invoke(inputs)
+
+    print("\n" + "=" * 60)
+    print("📜 完整迭代历史")
+    print("=" * 60)
+
+    for i, msg in enumerate(result["messages"]):
+        if isinstance(msg, HumanMessage):
+            if i == 0:
+                role = "👤 用户输入"
+            else:
+                role = "🔍 反思建议"
+        else:
+            role = "🤖 生成结果"
+
+        print(f"\n[{i+1}] {role}")
+        print("-" * 40)
+        print(msg.content)
+
+    return result
+
+# ============ 9. 运行示例 ============
+if __name__ == "__main__":
+    # 示例 1：优化现有推文
+    draft = """
+    请帮我优化这条推文：
+
+    LangChain 是一个很好的 AI 框架，可以帮助开发者构建 LLM 应用。
+    """
+
+    final_tweet = optimize_tweet(draft)
+    print("\n📱 最终推文:")
+    print(final_tweet)
+
+    print("\n" + "=" * 60)
+
+    # 示例 2：从主题生成推文
+    topic = "请写一条关于 LangGraph 的推文，强调它在构建 AI Agent 方面的优势"
+
+    show_iteration_history(topic)
+```
+
+### Execution flow diagram
+
+```mermaid
+graph TD
+    A[👤 用户输入推文草稿] --> B[🤖 Generator: 生成/优化]
+    B --> C{🔄 迭代次数 < 3?}
+    C -->|是| D[🔍 Reflector: 分析评估]
+    D --> E[💡 生成改进建议]
+    E --> B
+    C -->|否| F[✅ 输出最终推文]
+
+    style A fill:#e1f5fe
+    style B fill:#fff3e0
+    style D fill:#f3e5f5
+    style F fill:#e8f5e9
+```
+
+### Example output
+
+```
+==================================================
+🚀 开始推文优化流程
+==================================================
+🤖 [Generator] 正在生成/优化推文...
+📝 生成结果: 🚀 LangChain 让 AI 开发变得简单！无论你是新手还是专家...
+🔄 当前迭代轮次: 0/3
+🔍 [Reflector] 正在分析推文质量...
+💡 反思结果: **优点**: 使用了 emoji，有一定吸引力...
+🤖 [Generator] 正在生成/优化推文...
+📝 生成结果: 🔥 还在为 LLM 应用开发头疼？LangChain 来拯救你！...
+🔄 当前迭代轮次: 1/3
+...
+==================================================
+🎉 优化完成！
+==================================================
+
+📱 最终推文:
+🔥 告别 LLM 开发噩梦！
+
+LangChain 让你：
+✅ 快速构建 AI 应用
+✅ 轻松集成各种模型
+✅ 灵活定制工作流
+
+从想法到产品，只需几行代码 💻
+
+立即开始你的 AI 之旅 👉 langchain.com
+
+#LangChain #AI开发 #LLM #人工智能
+```
+
+---
+
+
+## Learning resources and roadmap
+
+### Official resources
+
+| Resource           | Link                                                                                                         | Description                  |
+| :----------------- | :----------------------------------------------------------------------------------------------------------- | :--------------------------- |
+| LangGraph docs     | LangGraph [<sup>1</sup>](https://langchain-ai.github.io/langgraph/)                                          | Most authoritative reference |
+| Reflection tutorial | Reflection Tutorial [<sup>5</sup>](https://langchain-ai.github.io/langgraph/tutorials/reflection/reflection/) | Official tutorial            |
+| Reflexion tutorial | Reflexion Tutorial [<sup>3</sup>](https://langchain-ai.github.io/langgraph/tutorials/reflexion/reflexion/)    | With tool-based verification |
+| LATS tutorial      | LATS Tutorial [<sup>4</sup>](https://langchain-ai.github.io/langgraph/tutorials/lats/lats/)                  | Tree-search implementation   |
+| LangChain blog     | Reflection Agents [<sup>2</sup>](https://blog.langchain.com/reflection-agents/)                              | Concept introduction         |
+
+### Recommended learning path
+
+```mermaid
+graph LR
+    A[1️⃣ LangChain 基础] --> B[2️⃣ Agent 概念]
+    B --> C[3️⃣ LangGraph 入门]
+    C --> D[4️⃣ Reflection 技术]
+    D --> E[5️⃣ 高级应用]
+
+    style A fill:#e3f2fd
+    style B fill:#fff3e0
+    style C fill:#f3e5f5
+    style D fill:#e8f5e9
+    style E fill:#fff9c4
+```
+
+| Stage         | Content                                              | Estimated time |
+| :------------ | :--------------------------------------------------- | :------------- |
+| 1️⃣ Basics     | LangChain core components (LLM, Prompt, Chain)       | 1-2 days       |
+| 2️⃣ Agent      | ReAct, tool use, agent architecture                  | 2-3 days       |
+| 3️⃣ LangGraph  | State graphs, nodes, edges, conditional routing      | 2-3 days       |
+| 4️⃣ Reflection | Basic → Reflexion → LATS                             | 3-5 days       |
+| 5️⃣ Advanced   | RAG + Agent, multi-agent, deployment                 | Ongoing        |
+
+---
+
+
+## Summary
+
+### Key takeaways
+
+1. **The essence of Reflection**: trade extra computation for higher-quality output
+2. **Three techniques**:
+   - Basic Reflection: a simple self-reflection loop
+   - Reflexion: reflection with tool-based verification
+   - LATS: tree search + reflection + backtracking
+3. **Difference from ReAct**: ReAct completes tasks, while Reflection improves quality
+4. **LangGraph advantages**: explicit state, customizable flows, human intervention
+
+### Technique selection cheat sheet
+
+| Need                                       | Recommended technique |
+| :----------------------------------------- | :-------------------- |
+| Quick prototyping, simple tasks            | Basic Reflection      |
+| Factual accuracy required                  | Reflexion             |
+| High accuracy, complex reasoning           | LATS                  |
+| Information gathering, API calls           | ReAct                 |
+| Creative content generation                | Reflection            |
+
+### Final advice
+
+> 💡 **Practice is the best teacher**: start with Basic Reflection and gradually try more complex techniques. Each technique has its own use cases; there is no silver bullet.
+
+---
+
+## References
+
+1. LangGraph Documentation [<sup>1</sup>](https://langchain-ai.github.io/langgraph/)
+2. LangChain Blog: Reflection Agents [<sup>2</sup>](https://blog.langchain.com/reflection-agents/)
+3. Reflexion: Language Agents with Verbal Reinforcement Learning [<sup>3</sup>](https://arxiv.org/abs/2303.11366)
+4. Language Agent Tree Search Unifies Reasoning Acting and Planning [<sup>4</sup>](https://arxiv.org/abs/2310.04406)
+5. LangGraph Reflection Tutorial [<sup>5</sup>](https://langchain-ai.github.io/langgraph/tutorials/reflection/reflection/)
+
+---
+
+_This article is based on the official LangGraph documentation. If there are any updates, please refer to the official documentation._
+
+_Last updated: 2025-12-25_

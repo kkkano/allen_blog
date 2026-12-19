@@ -1,30 +1,32 @@
 'use client'
 
-import headerNavLinks from '@/data/headerNavLinks'
+import { navItems } from '@/lib/i18n'
 import Link from './Link'
 import Icon from './Icon'
 import MenuPopover from './MenuPopover'
+import { useLocale } from './LocaleProvider'
 
 export default function MobileNav({ active }: { active: string }) {
+  const { locale, t } = useLocale()
   return (
     <MenuPopover
       className="mobile-menu"
-      buttonLabel="导航菜单"
+      buttonLabel={t.mobileMenuAria}
       dataPopup="nav-mobile"
       buttonContent={<Icon name="menu" size={22} />}
       panelAs="nav"
-      panelLabel="移动导航"
+      panelLabel={t.mobileNavAria}
     >
       {({ close }) => (
         <>
-          {headerNavLinks.map(({ href, title }) => (
+          {navItems.map((item) => (
             <Link
-              key={href}
-              href={href}
-              aria-current={active === href ? 'page' : undefined}
+              key={item.href}
+              href={item.href}
+              aria-current={active === item.href ? 'page' : undefined}
               onClick={() => close()}
             >
-              {title}
+              {item[locale]}
             </Link>
           ))}
         </>

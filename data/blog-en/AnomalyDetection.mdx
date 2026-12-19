@@ -1,0 +1,813 @@
+---
+title: 'Anomaly Detection: Applying Gaussian Models to Server Anomaly Detection'
+date: '2025-04-21'
+tags:
+  - Machine Learning
+  - Anomaly Detection
+  - Gaussian Model
+  - Data Science
+draft: false
+summary: >-
+  This article explains the principles and implementation of anomaly detection
+  algorithms, from theory to practice, detecting anomalous behavior in a network
+  by monitoring server metrics.
+authors:
+  - allen
+sourceHash: 28d66f82cb6921ca
+---
+In this blog post, we'll implement an anomaly detection algorithm together and apply it to detect faulty servers in a network.
+
+
+## Table of Contents
+
+- [1 - Prepare the Toolkit](#1)
+- [2 - Anomaly Detection](#2)
+  - [2.1 Problem Background](#2.1)
+  - [2.2 Dataset Overview](#2.2)
+  - [2.3 Gaussian Distribution Model](#2.3)
+    - [Exercise 1: Estimate Gaussian Parameters](#ex01)
+    - [Exercise 2: Select the Threshold](#ex02)
+  - [2.4 Applying It to High-Dimensional Data](#2.4)
+- [Summary](#summary)
+
+---
+
+<a name="1"></a>
+
+## 1 - Prepare the Toolkit
+
+Before we begin, we need to prepare some Python packages that will help us process data, perform calculations, and visualize results.
+
+- **[NumPy](https://numpy.org/)**: a Python library for numerical computation and matrix operations.
+- **[Matplotlib](https://matplotlib.org/)**: a powerful plotting library for generating data visualizations.
+- **`utils.py`**: a helper file containing predefined functions for this task (no modifications needed).
+
+Run the following code to load these tools:
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from utils import *
+
+%matplotlib inline
+```
+
+With our tools ready, let's dive into anomaly detection!
+
+---
+
+<a name="2"></a>
+
+## 2 - Anomaly Detection
+
+<a name="2.1"></a>
+### 2.1 Problem Background
+
+Suppose you are managing a network of servers and need to promptly identify servers behaving abnormally—such as faulty servers. In this task, we'll build an anomaly detection algorithm to identify these issues. Our dataset contains two key server metrics:
+
+- **Throughput (mb/s)**: the data transfer rate.
+- **Latency (ms)**: the response time.
+
+We collected 307 samples of server behavior. Most samples should be “normal,” but some may be anomalous—that is, faulty servers. Our goal is to use a Gaussian distribution model to identify these anomalous samples. We'll start with a two-dimensional dataset so we can visualize how the algorithm performs, then extend it to a more complex, higher-dimensional dataset.
+
+<a name="2.2"></a>
+### 2.2 Dataset Overview
+
+Let's load and inspect the dataset. The `load_data()` function gives us three variables:
+
+- **`X_train`**: training data used to fit the Gaussian model.
+- **`X_val`**: validation data used to tune the threshold.
+- **`y_val`**: labels for the validation set (1 = anomaly, 0 = normal).
+
+```python
+# 加载数据集
+X_train, X_val, y_val = load_data()
+```
+
+#### A First Look at the Data
+
+Let's print the first five elements of each variable to understand the data structure:
+
+```python
+print("X_train 的前五个元素:\n", X_train[:5])
+print("X_val 的前五个元素:\n", X_val[:5])
+print("y_val 的前五个元素:\n", y_val[:5])
+```
+
+**Output:**
+
+```
+X_train 的前五个元素:
+ [[13.04681517 14.74115241]
+ [13.40852019 13.7632696 ]
+ [14.19591481 15.85318113]
+ [14.91470077 16.17425987]
+ [13.57669961 14.04284944]]
+
+X_val 的前五个元素:
+ [[15.79025979 14.9210243 ]
+ [13.63961877 15.32995521]
+ [14.86589943 16.47386514]
+ [13.58467605 13.98930611]
+ [13.46404167 15.63533011]]
+
+y_val 的前五个元素:
+ [0 0 0 0 0]
+```
+
+- `X_train` and `X_val` are arrays where each row is a sample with two features: latency and throughput.
+- `y_val` contains labels indicating whether each validation sample is an anomaly (1) or normal (0).
+
+#### Check Data Dimensions
+
+Understanding the data dimensions helps us gauge the size of the dataset:
+
+```python
+print("X_train 的形状:", X_train.shape)
+print("X_val 的形状:", X_val.shape)
+print("y_val 的形状:", y_val.shape)
+```
+
+**Output:**
+
+```
+X_train 的形状: (307, 2)
+X_val 的形状: (307, 2)
+y_val 的形状: (307,)
+```
+
+The training and validation sets each contain 307 samples, and each sample has two features.
+
+#### Data Visualization
+
+A scatter plot gives us an intuitive view of the data distribution:
+
+```python
+# Create a scatter plot of the data. To change the markers to blue "x",
+# we used the 'marker' and 'c' parameters
+plt.scatter(X_train[:, 0], X_train[:, 1], marker='x', c='b')
+plt.title("服务器延迟 vs 吞吐量")
+plt.ylabel("吞吐量 (mb/s)")
+plt.xlabel("延迟 (ms)")
+plt.axis([0, 30, 0, 30])
+plt.show()
+```
+
+![dataset](/static/images/MLc3/outputw1_13_0.png)
+Most of the points are clustered together, but a few outliers may be anomalous samples. Our task is to detect them systematically.
+
+---
+
+<a name="2.3"></a>
+### 2.3 Gaussian Distribution Model
+
+To detect anomalies, we'll use a Gaussian (normal) distribution to model the data distribution. For each feature \(i\), we need to estimate:
+
+- **Mean (\(\mu_i\))**: the average value of the feature.
+- **Variance (\(\sigma_i^2\))**: how spread out the feature is.
+
+The Gaussian probability density function is:
+
+$$p(x ; \mu, \sigma^2) = \frac{1}{\sqrt{2 \pi \sigma^2}} \exp \left( -\frac{(x - \mu)^2}{2 \sigma^2} \right)$$
+
+<a name="ex01"></a>
+
+#### Exercise 1: Estimate Gaussian Parameters
+
+Let's write a function to compute $\mu$ and $\sigma^2$ for each feature in `X_train`:
+
+```python
+def estimate_gaussian(X):
+    """
+    计算数据集每个特征的均值和方差。
+
+    参数:
+        X (ndarray): (m, n) 数据矩阵
+
+    返回:
+        mu (ndarray): (n,) 每个特征的均值
+        var (ndarray): (n,) 每个特征的方差
+    """
+    m, n = X.shape
+    mu = np.mean(X, axis=0)  # 按列计算均值
+    var = np.var(X, axis=0)  # 按列计算方差
+    return mu, var
+```
+
+- `np.mean(X, axis=0)`: computes the mean of each feature.
+- `np.var(X, axis=0)`: computes the variance of each feature.
+
+Let's test it:
+
+```python
+mu, var = estimate_gaussian(X_train)
+print("每个特征的均值:", mu)
+print("每个特征的方差:", var)
+```
+
+**Output:**
+
+```
+每个特征的均值: [14.11222578 14.99771051]
+每个特征的方差: [1.83263141 1.70974533]
+```
+
+#### Visualize the Fit
+
+Use the `multivariate_gaussian` function in `utils.py` to compute probabilities and plot the Gaussian fit:
+
+```python
+# Returns the density of the multivariate normal
+# at each data point (row) of X_train
+p = multivariate_gaussian(X_train, mu, var)
+#Plotting code
+visualize_fit(X_train, mu, var)
+```
+
+![Contour plot 1](/static/images/MLc3/outputw1_22_0.png)
+The contours show the probability density—most points lie in high-probability regions, while anomalous points lie in low-probability regions.
+
+<a name="ex02"></a>
+#### Exercise 2: Select the Threshold
+
+Next, we need a threshold \(\epsilon\) to identify anomalies (when \(p(x) < \epsilon\)). We'll use the validation set (`X_val`, `y_val`) and the \(F_1\) score to find the best \(\epsilon\).
+
+The \(F_1\) score is the harmonic mean of precision and recall:
+
+$$F_1 = \frac{2 \cdot \text{prec} \cdot \text{rec}}{\text{prec} + \text{rec}}$$
+
+where:
+
+- $\text{prec} = \frac{\text{tp}}{\text{tp} + \text{fp}}$ (precision)
+- $\text{rec} = \frac{\text{tp}}{\text{tp} + \text{fn}}$ (recall)
+- $\text{tp}$: true positives (correctly identified anomalies)
+- $\text{fp}$: false positives (normal points incorrectly flagged as anomalies)
+- $\text{fn}$: false negatives (missed anomalies)
+
+The implementation is as follows:
+
+```python
+def select_threshold(y_val, p_val):
+    """
+    寻找最佳阈值 (epsilon) 来检测异常。
+
+    参数:
+        y_val (ndarray): 真实标签
+        p_val (ndarray): 预测概率
+
+    返回:
+        epsilon (float): 最佳阈值
+        F1 (float): 最佳 F1 分数
+    """
+    best_epsilon = 0
+    best_F1 = 0
+    step_size = (max(p_val) - min(p_val)) / 1000
+
+    for epsilon in np.arange(min(p_val), max(p_val), step_size):
+        predictions = (p_val < epsilon)  # p < epsilon 时标记为异常
+        tp = np.sum((predictions == 1) & (y_val == 1))
+        fp = np.sum((predictions == 1) & (y_val == 0))
+        fn = np.sum((predictions == 0) & (y_val == 1))
+
+        prec = tp / (tp + fp) if (tp + fp) > 0 else 0
+        rec = tp / (tp + fn) if (tp + fn) > 0 else 0
+        F1 = 2 * prec * rec / (prec + rec) if (prec + rec) > 0 else 0
+
+        if F1 > best_F1:
+            best_F1 = F1
+            best_epsilon = epsilon
+
+    return best_epsilon, best_F1
+```
+
+Test:
+
+```python
+p_val = multivariate_gaussian(X_val, mu, var)
+epsilon, F1 = select_threshold(y_val, p_val)
+print("最佳 epsilon:", epsilon)
+print("最佳 F1 分数:", F1)
+# UNIT TEST
+select_threshold_test(select_threshold)
+```
+
+**Output:**
+
+```
+最佳 epsilon: 8.990853e-05
+最佳 F1 分数: 0.875000
+```
+
+![Contour plot 2](/static/images/MLc3/outputw1_31_1.png)
+
+#### Mark Anomalous Points
+
+Using \(\epsilon\), we can mark anomalous points in `X_train`:
+
+```python
+outliers = p < epsilon
+visualize_fit(X_train, mu, var)
+plt.plot(X_train[outliers, 0], X_train[outliers, 1], 'ro',
+         markersize=10, markerfacecolor='none', markeredgewidth=2)
+```
+
+The red circles highlight the detected anomalies—matching our visual intuition!
+
+---
+
+<a name="2.4"></a>
+### 2.4 Applying It to High-Dimensional Data
+
+Now let's apply the algorithm to a more complex dataset with 11 features that capture additional server attributes.
+
+#### Load the Data
+
+```python
+X_train_high, X_val_high, y_val_high = load_data_multi()
+print("X_train_high 的形状:", X_train_high.shape)
+```
+
+**Output:**
+
+```
+X_train_high 的形状: (1000, 11)
+```
+
+The training set contains 1000 samples, and each sample has 11 features.
+
+#### Run Anomaly Detection
+
+Repeat the previous steps:
+
+1. Estimate the Gaussian parameters.
+2. Compute probabilities.
+3. Select the threshold.
+
+```python
+mu_high, var_high = estimate_gaussian(X_train_high)
+p_high = multivariate_gaussian(X_train_high, mu_high, var_high)
+p_val_high = multivariate_gaussian(X_val_high, mu_high, var_high)
+epsilon_high, F1_high = select_threshold(y_val_high, p_val_high)
+
+print("最佳 epsilon:", epsilon_high)
+print("最佳 F1 分数:", F1_high)
+print("检测到的异常数量:", sum(p_high < epsilon_high))
+```
+
+**Output:**
+
+```
+最佳 epsilon: 1.377229e-18
+最佳 F1 分数: 0.615385
+检测到的异常数量: 117
+```
+
+Although the \(F_1\) score is lower (0.615), this reflects the increased complexity of the data. Still, we detected 117 anomalies—not bad at all!
+
+---
+
+<a name="3"></a>
+
+## 3 - Interactive Visualizations
+
+To make it easier to understand how Gaussian distributions and anomaly detection work, we provide three interactive visualizations.
+
+<a name="3.1"></a>
+### 3.1 Gaussian Distribution and Anomaly Detection
+
+The first visualization shows the Gaussian probability density function (PDF) and how adjusting parameters affects anomaly detection:
+
+<IframeEmbed
+  src="/static/visualizations/anomaly_detection_gaussian.html"
+  minHeight={980}
+  title="高斯分布与异常检测交互式可视化"
+/>
+
+**How to use:**
+
+- Adjust the **mean μ** and **standard deviation σ** to change the shape of the Gaussian distribution
+- Modify the **anomaly threshold ε** to control the sensitivity of anomaly detection
+- Observe the distribution of normal samples (green) and anomalous samples (red X) in the scatter plot
+- Live statistics show the number and proportion of detected anomalies
+
+<a name="3.2"></a>
+### 3.2 F1 Score and Threshold Selection
+
+The second visualization helps you understand how to choose the best threshold ε and the trade-off among precision, recall, and F1 score:
+
+<IframeEmbed
+  src="/static/visualizations/f1_score_threshold.html"
+  minHeight={1020}
+  title="F1分数与阈值选择"
+/>
+
+**Key insights:**
+
+- **High precision**: means a high proportion of detected anomalies are truly anomalies (few false positives)
+- **High recall**: means a high proportion of true anomalies are successfully detected (few false negatives)
+- **F1 score**: the harmonic mean of precision and recall, helping find the best balance
+- The confusion matrix visually shows the four metrics TP, FP, FN, and TN
+
+<a name="3.3"></a>
+### 3.3 3D Visualization of Multivariate Gaussian Distribution
+
+The third visualization shows a 3D probability density surface and contour plot for a two-dimensional Gaussian distribution:
+
+<IframeEmbed
+  src="/static/visualizations/multivariate_gaussian_3d.html"
+  minHeight={1040}
+  title="多维高斯分布3D可视化"
+/>
+
+**What to explore:**
+
+- Adjust the means and variances of the two dimensions and observe how the probability density surface changes
+- The **correlation coefficient ρ** controls the correlation between the two features:
+  - ρ = 0: features are independent, and the contours are circular
+  - ρ > 0: positive correlation, and the contours are elliptical (tilted positively)
+  - ρ \< 0: negative correlation, and the contours are elliptical (tilted negatively)
+- The 3D surface plot shows the “mountain” shape of the probability density
+- The contour plot (top view) shows regions of different probability density more clearly
+
+---
+
+<a name="4"></a>
+
+## 4 - Understanding Gaussian Distributions in Depth
+
+<a name="4.1"></a>
+### 4.1 Why Choose Gaussian Distributions?
+
+Gaussian distributions (normal distributions) are so popular in anomaly detection for several reasons:
+
+**1. Central Limit Theorem**
+
+According to the central limit theorem, the sum of a large number of independent random variables tends toward a normal distribution. This means many natural phenomena and measurement data approximately follow a normal distribution.
+
+**2. Good Mathematical Properties**
+
+- Fully described by just two parameters (mean μ and variance σ²)
+- Good mathematical properties, making computation and optimization easy
+- Closure under addition: the sum of two Gaussian distributions is still a Gaussian distribution
+
+**3. Maximum Entropy Principle**
+
+Given constraints on the mean and variance, the Gaussian distribution has the maximum entropy, meaning it makes the fewest assumptions.
+
+<a name="4.2"></a>
+### 4.2 Univariate vs. Multivariate Gaussian Distributions
+
+**Univariate Gaussian Distribution**
+
+For a single feature, the probability density function is:
+
+$$p(x ; \mu, \sigma^2) = \frac{1}{\sqrt{2 \pi \sigma^2}} \exp \left( -\frac{(x - \mu)^2}{2 \sigma^2} \right)$$
+
+**Multivariate Gaussian Distribution**
+
+For an n-dimensional feature vector $\mathbf{x} = [x_1, x_2, ..., x_n]^T$, the probability density function is:
+
+$$p(\mathbf{x} ; \boldsymbol{\mu}, \boldsymbol{\Sigma}) = \frac{1}{(2\pi)^{n/2} |\boldsymbol{\Sigma}|^{1/2}} \exp \left( -\frac{1}{2} (\mathbf{x} - \boldsymbol{\mu})^T \boldsymbol{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu}) \right)$$
+
+where:
+
+- $\boldsymbol{\mu}$ is the mean vector
+- $\boldsymbol{\Sigma}$ is the covariance matrix
+- $|\boldsymbol{\Sigma}|$ is the determinant of the covariance matrix
+
+**When should you use a multivariate Gaussian distribution?**
+
+In our implementation, we assume features are independent, so:
+
+$$p(\mathbf{x}) = p(x_1; \mu_1, \sigma_1^2) \times p(x_2; \mu_2, \sigma_2^2) \times ... \times p(x_n; \mu_n, \sigma_n^2)$$
+
+This approach is computationally efficient, but if features are correlated, using the full multivariate Gaussian distribution (which accounts for the covariance matrix) is more accurate.
+
+<a name="4.3"></a>
+### 4.3 The Role of the Covariance Matrix
+
+The covariance matrix $\boldsymbol{\Sigma}$ captures correlations between features:
+
+$$
+\boldsymbol{\Sigma} = \begin{bmatrix}
+\sigma_1^2 & \sigma_{12} & \cdots & \sigma_{1n} \\
+\sigma_{21} & \sigma_2^2 & \cdots & \sigma_{2n} \\
+\vdots & \vdots & \ddots & \vdots \\
+\sigma_{n1} & \sigma_{n2} & \cdots & \sigma_n^2
+\end{bmatrix}
+$$
+
+- **Diagonal elements** $\sigma_i^2$: the variance of feature i
+- **Off-diagonal elements** $\sigma_{ij}$: the covariance between features i and j
+
+**Implementing a multivariate Gaussian distribution:**
+
+```python
+def multivariate_gaussian_full(X, mu, Sigma):
+    """
+    完整的多变量高斯分布实现（考虑协方差）
+
+    参数:
+        X (ndarray): (m, n) 数据矩阵
+        mu (ndarray): (n,) 均值向量
+        Sigma (ndarray): (n, n) 协方差矩阵
+
+    返回:
+        p (ndarray): (m,) 每个样本的概率密度
+    """
+    n = len(mu)
+
+    # 计算协方差矩阵的行列式和逆矩阵
+    det_Sigma = np.linalg.det(Sigma)
+    inv_Sigma = np.linalg.inv(Sigma)
+
+    # 标准化系数
+    coefficient = 1 / ((2 * np.pi) ** (n / 2) * np.sqrt(det_Sigma))
+
+    # 计算马氏距离
+    X_centered = X - mu
+    exponent = -0.5 * np.sum(X_centered @ inv_Sigma * X_centered, axis=1)
+
+    return coefficient * np.exp(exponent)
+```
+
+---
+
+<a name="5"></a>
+
+## 5 - Practical Tips and Common Issues
+
+<a name="5.1"></a>
+### 5.1 How to Choose Features?
+
+**Good features should satisfy:**
+
+1. **Approximately Gaussian distribution**: If a feature does not follow a Gaussian distribution, try transformations:
+   - Log transform: $x \rightarrow \log(x + c)$
+   - Square root transform: $x \rightarrow \sqrt{x}$
+   - Power transform: $x \rightarrow x^{1/n}$
+
+2. **Sensitive to anomalies**: Choose features that change significantly under anomalous conditions
+
+3. **Relatively independent**: If features are highly correlated, consider using principal component analysis (PCA) for dimensionality reduction
+
+**Feature engineering example:**
+
+```python
+import matplotlib.pyplot as plt
+
+# 检查特征分布
+def check_distribution(X, feature_names):
+    """可视化特征分布，检查是否近似高斯分布"""
+    n_features = X.shape[1]
+    fig, axes = plt.subplots(1, n_features, figsize=(5*n_features, 4))
+
+    for i in range(n_features):
+        axes[i].hist(X[:, i], bins=50, edgecolor='black', alpha=0.7)
+        axes[i].set_title(f'{feature_names[i]} 分布')
+        axes[i].set_xlabel('值')
+        axes[i].set_ylabel('频数')
+
+    plt.tight_layout()
+    plt.show()
+
+# 对数变换示例
+def log_transform(X, epsilon=1e-10):
+    """对偏斜分布应用对数变换"""
+    return np.log(X + epsilon)
+
+# 使用示例
+check_distribution(X_train, ['吞吐量', '延迟'])
+
+# 如果分布偏斜，应用变换
+X_train_transformed = log_transform(X_train)
+check_distribution(X_train_transformed, ['log(吞吐量)', 'log(延迟)'])
+```
+
+<a name="5.2"></a>
+### 5.2 Handling Imbalanced Data
+
+In anomaly detection, anomalous samples are usually far fewer than normal samples. This leads to:
+
+**Problems:**
+
+- The model may overfit to normal samples
+- The F1 score may not be sensitive enough
+
+**Solutions:**
+
+1. **Use appropriate evaluation metrics**:
+   - Do not rely only on accuracy, because even predicting all samples as normal can yield high accuracy
+   - Use F1 score, precision-recall curve (PR Curve), or ROC-AUC
+
+2. **Adjust the threshold**:
+   - Adjust ε based on business needs
+   - If false negatives are costly (e.g., medical diagnosis), lower ε to improve recall
+   - If false positives are costly (e.g., spam filtering), raise ε to improve precision
+
+3. **Sampling techniques** (if labeled data is available):
+   - Oversample anomalous samples (SMOTE)
+   - Undersample normal samples
+
+<a name="5.3"></a>
+### 5.3 Model Validation and Debugging
+
+**Debugging checklist:**
+
+```python
+def validate_anomaly_detector(X_train, X_val, y_val, mu, var, epsilon):
+    """
+    验证异常检测模型的性能
+    """
+    print("=" * 50)
+    print("异常检测模型验证报告")
+    print("=" * 50)
+
+    # 1. 检查训练数据
+    print(f"\n1. 训练数据统计:")
+    print(f"   样本数: {X_train.shape[0]}")
+    print(f"   特征数: {X_train.shape[1]}")
+    print(f"   均值: {mu}")
+    print(f"   方差: {var}")
+
+    # 2. 检查验证数据
+    print(f"\n2. 验证数据统计:")
+    print(f"   样本数: {X_val.shape[0]}")
+    print(f"   异常样本数: {np.sum(y_val == 1)}")
+    print(f"   异常比例: {np.sum(y_val == 1) / len(y_val) * 100:.2f}%")
+
+    # 3. 计算概率分布
+    p_train = multivariate_gaussian(X_train, mu, var)
+    p_val = multivariate_gaussian(X_val, mu, var)
+
+    print(f"\n3. 概率分布:")
+    print(f"   训练集概率范围: [{np.min(p_train):.2e}, {np.max(p_train):.2e}]")
+    print(f"   验证集概率范围: [{np.min(p_val):.2e}, {np.max(p_val):.2e}]")
+    print(f"   选择的阈值 ε: {epsilon:.2e}")
+
+    # 4. 性能指标
+    predictions = (p_val < epsilon)
+    tp = np.sum((predictions == 1) & (y_val == 1))
+    fp = np.sum((predictions == 1) & (y_val == 0))
+    fn = np.sum((predictions == 0) & (y_val == 1))
+    tn = np.sum((predictions == 0) & (y_val == 0))
+
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0
+    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0
+
+    print(f"\n4. 性能指标:")
+    print(f"   精确率: {precision:.4f}")
+    print(f"   召回率: {recall:.4f}")
+    print(f"   F1分数: {f1:.4f}")
+    print(f"   混淆矩阵:")
+    print(f"   ┌─────────────┬──────────┬──────────┐")
+    print(f"   │             │ 预测正常 │ 预测异常 │")
+    print(f"   ├─────────────┼──────────┼──────────┤")
+    print(f"   │ 实际正常    │ {tn:8d} │ {fp:8d} │")
+    print(f"   │ 实际异常    │ {fn:8d} │ {tp:8d} │")
+    print(f"   └─────────────┴──────────┴──────────┘")
+
+    # 5. 异常检测结果
+    train_anomalies = np.sum(p_train < epsilon)
+    print(f"\n5. 检测结果:")
+    print(f"   训练集中检测到的异常: {train_anomalies} ({train_anomalies/len(p_train)*100:.2f}%)")
+    print(f"   验证集中检测到的异常: {np.sum(predictions)} ({np.sum(predictions)/len(predictions)*100:.2f}%)")
+
+    print("=" * 50)
+
+# 使用示例
+validate_anomaly_detector(X_train, X_val, y_val, mu, var, epsilon)
+```
+
+<a name="5.4"></a>
+### 5.4 Performance Optimization
+
+For large-scale datasets, computational efficiency matters:
+
+**1. Vectorized computation**
+
+```python
+# 慢速版本（使用循环）
+def estimate_gaussian_slow(X):
+    m, n = X.shape
+    mu = np.zeros(n)
+    var = np.zeros(n)
+
+    for j in range(n):
+        mu[j] = np.sum(X[:, j]) / m
+        var[j] = np.sum((X[:, j] - mu[j]) ** 2) / m
+
+    return mu, var
+
+# 快速版本（向量化）
+def estimate_gaussian_fast(X):
+    mu = np.mean(X, axis=0)
+    var = np.var(X, axis=0)
+    return mu, var
+
+# 性能对比
+import time
+
+X_large = np.random.randn(10000, 100)
+
+start = time.time()
+mu1, var1 = estimate_gaussian_slow(X_large)
+time_slow = time.time() - start
+
+start = time.time()
+mu2, var2 = estimate_gaussian_fast(X_large)
+time_fast = time.time() - start
+
+print(f"慢速版本: {time_slow:.4f}秒")
+print(f"快速版本: {time_fast:.4f}秒")
+print(f"加速比: {time_slow/time_fast:.2f}x")
+```
+
+**2. Batch processing**
+
+For very large datasets, you can process in batches:
+
+```python
+def estimate_gaussian_batch(X, batch_size=1000):
+    """分批估计高斯参数，节省内存"""
+    n = X.shape[1]
+    mu = np.zeros(n)
+    var = np.zeros(n)
+    m = X.shape[0]
+
+    # 计算均值
+    for i in range(0, m, batch_size):
+        batch = X[i:i+batch_size]
+        mu += np.sum(batch, axis=0)
+    mu /= m
+
+    # 计算方差
+    for i in range(0, m, batch_size):
+        batch = X[i:i+batch_size]
+        var += np.sum((batch - mu) ** 2, axis=0)
+    var /= m
+
+    return mu, var
+```
+
+<a name="5.5"></a>
+### 5.5 Extending to Other Anomaly Detection Methods
+
+The Gaussian distribution model is the foundation of anomaly detection, but there are other powerful methods:
+
+**1. Density-based methods**
+
+- **LOF (Local Outlier Factor)**: Anomaly detection based on local density
+- **DBSCAN**: Density-based clustering that can identify noise points
+
+**2. Distance-based methods**
+
+- **K-Nearest Neighbors (KNN)**: Compute the average distance from a sample to its K nearest neighbors
+- **Isolation Forest**: Quickly isolate anomalies through random splitting
+
+**3. Reconstruction-based methods**
+
+- **Autoencoder**: A neural network learns a compressed representation of the data; samples with large reconstruction error are anomalies
+- **PCA**: Principal component analysis; samples with large projection error are anomalies
+
+**Simple Isolation Forest example:**
+
+```python
+from sklearn.ensemble import IsolationForest
+
+# 训练孤立森林
+iso_forest = IsolationForest(contamination=0.1, random_state=42)
+iso_forest.fit(X_train)
+
+# 预测异常（-1表示异常，1表示正常）
+predictions = iso_forest.predict(X_val)
+anomalies = (predictions == -1)
+
+print(f"检测到的异常数量: {np.sum(anomalies)}")
+```
+
+---
+
+<a name="summary"></a>
+
+## Summary
+
+Congratulations on completing this journey into anomaly detection! Through this blog post, you have:
+
+- Built an anomaly detection algorithm using Gaussian distributions.
+- Learned to estimate $\mu$ and $\sigma^2$, select $\epsilon$ using the $F_1$ score, and visualize the results.
+- Applied it to two-dimensional and high-dimensional datasets.
+- Gained an in-depth understanding of the mathematics behind Gaussian distributions and the role of the covariance matrix.
+- Mastered practical techniques for feature engineering, model validation, and performance optimization.
+- Learned about directions for extending to other anomaly detection methods.
+
+This skill is very useful for monitoring systems, detecting fraud, or identifying anomalies in any data.
+
+---
+
+I hope this article helped you deeply understand the core principles and practical methods of anomaly detection! Want to explore further? Try adjusting different thresholds ε and Gaussian parameters and observe how the detection results change.
+
+The complete code is open-sourced in the [GitHub repository](https://github.com/kkkano/machine-learning-notebook/blob/main/C3/W1_Anomaly_Detection.ipynb)
+
+**Some of the content and ideas in this article are based on the explanations by [Andrew Ng](https://www.andrewng.org/) in the [Coursera Machine Learning course](https://www.coursera.org/learn/machine-learning). Thanks to him for his outstanding contributions to the field of machine learning.**

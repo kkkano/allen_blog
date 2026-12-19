@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
+import { useLocale } from './LocaleProvider'
+import type { Locale, Messages } from '@/lib/i18n'
 
 type AttachmentType = 'film' | 'music' | 'book' | 'link'
 
@@ -17,15 +19,8 @@ export type Moment = {
   created_at: string
 }
 
-const attachmentLabels = {
-  film: '看过',
-  music: '在听',
-  book: '读过',
-  link: '分享',
-}
-
-function formatDate(value: string) {
-  return new Intl.DateTimeFormat('zh-CN', {
+function formatDate(value: string, locale: Locale) {
+  return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'zh-CN', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
@@ -37,6 +32,7 @@ export default function MomentsFeed({
 }: {
   initialMoments?: Moment[] | null
 }) {
+  const { locale, t } = useLocale()
   const hasInitial = Array.isArray(initialMoments)
   const [moments, setMoments] = useState<Moment[]>(hasInitial ? initialMoments : [])
   const [loading, setLoading] = useState(!hasInitial)
@@ -48,12 +44,12 @@ export default function MomentsFeed({
     fetch('/api/moments', { signal: controller.signal })
       .then(async (response) => {
         const payload = await response.json()
-        if (!response.ok) throw new Error(payload.error || '片刻暂时无法载入。')
+        if (!response.ok) throw new Error(payload.error || t.momentsError)
         setMoments(payload.moments)
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setError('暂时无法载入片刻，请稍后再试。')
+          setError(t.momentsError)
         }
       })
       .finally(() => {
@@ -61,14 +57,14 @@ export default function MomentsFeed({
       })
 
     return () => controller.abort()
-  }, [hasInitial])
+  }, [hasInitial, t.momentsError])
 
   return (
     <div className="moments-feed" aria-live="polite">
-      {loading && <p className="moments-state">正在翻开最近的片刻…</p>}
+      {loading && <p className="moments-state">{t.momentsLoading}</p>}
       {!loading && error && <p className="moments-state error">{error}</p>}
       {!loading && !error && moments.length === 0 && (
-        <p className="moments-state">这里还没有片刻，等第一条记录落下来。</p>
+        <p className="moments-state">{t.momentsEmpty}</p>
       )}
       {!loading &&
         !error &&
@@ -76,12 +72,12 @@ export default function MomentsFeed({
           <article className="moment-card" key={moment.id}>
             <div className="moment-date">
               <span aria-hidden="true" className="moment-marker" />
-              <time dateTime={moment.created_at}>{formatDate(moment.created_at)}</time>
+              <time dateTime={moment.created_at}>{formatDate(moment.created_at, locale)}</time>
             </div>
             <div className="moment-content">
               {moment.body && <p className="moment-body">{moment.body}</p>}
               {moment.attachment_title && moment.attachment_type && (
-                <MomentAttachment moment={moment} />
+                <MomentAttachment moment={moment} labels={t.momentsAttachments} />
               )}
             </div>
           </article>
@@ -90,7 +86,13 @@ export default function MomentsFeed({
   )
 }
 
-function MomentAttachment({ moment }: { moment: Moment }) {
+function MomentAttachment({
+  moment,
+  labels,
+}: {
+  moment: Moment
+  labels: Messages['momentsAttachments']
+}) {
   const type = moment.attachment_type
   if (!type || !moment.attachment_title) return null
 
@@ -113,7 +115,7 @@ function MomentAttachment({ moment }: { moment: Moment }) {
         </span>
       )}
       <span className="moment-attachment-copy">
-        <span className="moment-attachment-label">{attachmentLabels[type]}</span>
+        <span className="moment-attachment-label">{labels[type]}</span>
         <strong>{moment.attachment_title}</strong>
         {moment.attachment_subtitle && <span>{moment.attachment_subtitle}</span>}
       </span>

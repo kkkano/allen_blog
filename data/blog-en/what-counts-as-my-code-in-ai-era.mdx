@@ -1,0 +1,487 @@
+---
+title: 'Every Time I Build Something with AI, I Ask: Does This Still Count as My Work?'
+date: '2026-04-19'
+tags:
+  - writings
+  - AI
+  - career
+  - Vibe Coding
+draft: false
+comments: true
+summary: >-
+  Fresh off a move from a big tech company to an e-commerce firm, I got my first
+  internal knowledge base request. My instinct: LangChain + RAGFlow, built
+  in-house. My colleague's approach: open-source MCP + Feishu sync. Staring at
+  the screen, I asked myself—I didn't hand-write a single line of core code.
+  Does this still count as "my work"?
+authors:
+  - allen
+sourceHash: 92b9793a4e18978f
+---
+_Written on a Saturday, after talking with AI all night_
+
+<TOCInline toc={props.toc} exclude="写在前面" />
+
+
+## Before We Begin
+
+This isn't a tutorial. It's a self-interrogation.
+
+Actually, this question has followed me for a while—**every time I finish building something with AI, I ask myself: does this still count as my work?**
+
+It's not confusion from one specific project; it's been a background hum for the past few years.
+
+This time, though, a colleague's lightweight approach forced it right in front of me.
+
+I had just moved from a large traditional company to an e-commerce company, and it was my second week. I got a real requirement and instinctively reached for a heavyweight solution. A colleague casually suggested a lightweight approach—two weeks to get it running, and the results were better than I expected.
+
+Then I stared at the screen for a long time.
+
+Because I realized again—**I don't think I wrote a single line of core code, yet I delivered this thing.**
+
+Does that count as "my work"?
+
+Or is the question itself pointed in the wrong direction?
+
+---
+
+
+## 1. A Requirement That Stumped Me
+
+The requirement was simple: the company needed an internal compliance knowledge base.
+
+A pile of internal regulations (docx / pdf / ppt / xlsx) that Legal and Business teams need to search. The data source will later move to Feishu Docs, and it needs incremental sync. Externally, we want it exposed as MCP so CherryStudio / Claude Code / internal systems can all use it.
+
+Sounds like a pretty common requirement, right?
+
+Sitting at my desk, my first reaction popped out immediately:
+
+- **LangChain** for RAG orchestration
+- **RAGFlow** for document parsing + chunking
+- A self-built **embedding + reranker** pipeline
+- A **vector database** (Milvus or Qdrant)
+- A business API layer wrapped around it
+- And finally an **MCP server**
+
+I was already drawing the architecture diagram in my head: 6 components, 3 weeks of development, 2 weeks of integration, live in a month.
+
+Then I went to ask my colleague.
+
+---
+
+
+## 2. One Sentence from My Colleague Reset Me
+
+My colleague glanced at the requirement and said:
+
+> "Just hook up ContextWeaver. It's built for code retrieval, but at its core it's hybrid search + RRF + reranker + MCP server—if we convert all the documents to md and feed them in, it'll work the same. We can ship in two weeks."
+
+I was taken aback.
+
+**Some background here**—the first line of the [ContextWeaver](https://github.com/hsingjui/ContextWeaver) README says:
+
+> **"Semantic Code Retrieval for AI Agents"**
+
+It was originally built for **code retrieval for AI coding assistants**, not document retrieval. Among its whitelisted extensions, the only document type is `.md`.
+
+My colleague wasn't looking in the "RAG tooling" bucket. He recognized its **abstract capability**—the whole engineering depth of semantic retrieval + hybrid search + RRF + reranker—and then realized:
+
+**As long as the input format is standardized to md, that capability can be transferred across domains to document retrieval.**
+
+That's not "finding an off-the-shelf solution." It's "**seeing the essence of a tool and borrowing it for your own scenario**."
+
+I didn't realize that layer at the time—my first reaction was just:
+
+> **Isn't this cutting corners?**
+
+No LangChain, no RAGFlow, no self-built pipeline—**just hooking up an open-source project** and delivering. **I didn't even think about vector database selection**.
+
+In my previous work environment, that would have been sent back in review. The design review would have been full of questions:
+
+- "What if ContextWeaver stops being maintained someday?"
+- "What control do we have over recall?"
+- "Why not build our own pipeline so we can iterate?"
+- "If the requirement expands, will this architecture hold up?"
+
+But I tried my colleague's approach anyway.
+
+Because... I had just joined, so I shouldn't rush to push back.
+
+---
+
+
+## 3. Then I Stared at the Screen for a Long Time
+
+It was running in two days.
+
+The few snags were all configuration-level, **not architecture-level**.
+
+The A/B test ran 10 queries: **8.7/10** with default parameters, and **8.4/10** after tuning (at this data scale, tuning gains were basically noise).
+
+I hooked it into CherryStudio and tried it—**it worked**.
+
+Then I built my own business wrapper on top of ContextWeaver: a Feishu sync worker, incremental detection, an HTTP API, permission management, logging and monitoring. I **directed AI to write** that layer.
+
+But the core retrieval capability?—**came from ContextWeaver. I didn't change a single line of its core code.**
+
+I stared at the answer in CherryStudio for a long time.
+
+**Does this count as my work?**
+
+---
+
+
+## 4. L1 to L5 — A Scale of Degrees
+
+I tried to draw myself a ruler.
+
+I divided "writing code yourself" into 5 levels:
+
+| Level | What you did | Does it count as yours? |
+| ---- | --------------------------------------- | ------------------------ |
+| L1 | Type "write a Todo App" and let AI output it as-is | ❌ No |
+| L2 | Specify the tech stack ("use React+TS+Zustand") | ⚠️ Barely |
+| L3 | Define module boundaries, data model, state design | ✅ Yes |
+| L4 | Hand-write core logic, let AI write supporting code | ✅ Yes |
+| L5 | Hand-type everything from architecture to every line; AI only for docs | ✅ Yes (already rare in 2026) |
+
+Looks clear enough, right?
+
+Then I tried to map my work onto it—
+
+- **ContextWeaver core**: I'm L1 (using it directly)
+- **Feishu sync worker**: I'm L3 (defined the architecture, data flow, failure-retry strategy; AI wrote the implementation)
+- **Business wrapper layer**: I'm L3-L4 (I designed the core logic; AI wrote the code)
+- **Overall system integration**: I'm L3 (I know what each piece does and can explain why they're put together this way)
+
+**So overall, this project puts me at roughly L3.**
+
+That conclusion surprised me a bit. Because I originally felt like I "hadn't done much" this time—but by this ruler, **I actually made quite a few decisions**.
+
+The decisions just don't show up in lines of code.
+
+---
+
+
+## 5. First Revision: Ephemeral vs. Production
+
+But this ruler has a problem.
+
+A counterexample jumped out immediately: **I don't understand image processing at all. Sometimes I give AI a pile of samples and ask it to write code, and I only check whether the output image looks right—what's that?**
+
+This isn't L3. I can't even explain the module breakdown; I just look at "is the image right?"
+
+By this logic that's L2, so does that mean it "doesn't count enough"?
+
+I thought about it, and actually **no**.
+
+I added a first dimension to the scale—**ephemeral vs. production**:
+
+| Dimension | Ephemeral | Production |
+| ---------- | ----------- | --------- |
+| Throw it away after use? | ✅ | ❌ |
+| Long-term maintenance? | ❌ | ✅ |
+| Other people use it? | ❌ Only me | ✅ Others |
+| Needs iteration? | ❌ | ✅ |
+
+**L2 is completely reasonable for an ephemeral task.** Why would I learn Pillow for a script that "watermarks 500 images"? Run it, delete it.
+
+**But L2 is a warning line for production work.** Because:
+
+- Your samples may not cover edge cases in production data
+- You can't see performance degradation (AI might write a for loop instead of numpy vectorization, and you'd never know it's 100x slower)
+- You can't absorb dependency upgrades (some Pillow version changes an API)
+- You can't modify it during maintenance (the client says "make the edges a little softer"—do you know that's called the "Gaussian blur sigma parameter"?)
+
+This dimension made me re-evaluate my work—**production task + L3**, passing.
+
+---
+
+
+## 6. Second Revision: Domain Depth vs. Domain Breadth
+
+Then I thought of something else.
+
+No one can be L5 in every domain.
+
+I once independently built an 18-node LangGraph system; that's the closest I've come to "doing it alone." But even in that project—
+
+| Module | My level |
+| -------------------------- | ------------------------------------- |
+| Core business (LangGraph orchestration) | L3-L4 (I designed the architecture; AI assisted with node implementation) |
+| Frontend UI | L2 (I can barely read it; let AI write it) |
+| Docker + Cloudflare Tunnel | L2 (followed a tutorial) |
+| PostgreSQL performance tuning | L2 (look it up when there's a problem) |
+
+That's the reality—**even in the project I "know best," not a single area reaches L5**.
+
+**But that's completely normal.** L3-L4 in your core domain and L2 in peripheral domains—that's **depth allocation**, an engineer's survival wisdom.
+
+The point isn't "you understand everything." It's—
+
+**You need to be able to say clearly which domains are your core ones, and which are the "consciously abandoned domains" you chose.**
+
+Someone who "doesn't understand anything" and someone who "selectively doesn't understand" are vastly different.
+
+---
+
+
+## 7. The Real Test: Three Questions
+
+After wrestling with all these dimensions, I came back to three simple questions.
+
+**No matter how much AI you used, if all three check out, it's yours:**
+
+1. **Can you explain "why" the system is designed this way?**
+   Not every if-else, but the logic of the overall architecture.
+
+2. **When there's a bug, can you pinpoint "which module" is the problem?**
+   Not that you personally fix it, but that you find it first.
+
+3. **When someone asks "why not use X?", can you give a reason?**
+   The basis for selection, what trade-offs you considered.
+
+All three check out → it's yours.
+
+As for whether a specific line of syntax was generated by AI—**that doesn't matter**.
+
+By this ruler, my compliance knowledge base—
+
+- Why not LangChain? ✅ I can answer (over-engineering)
+- Why ContextWeaver? ✅ I can answer (enough engineering depth + works out of the box)
+- Why design the Feishu sync this way? ✅ I can answer (incremental + idempotent + native MD export)
+- Can I locate a bug when it happens? ✅ Yes (all 8 pitfalls are in my log)
+
+**This thing is mine.**
+
+It's just that what I built was the **system**, not the **code**.
+
+---
+
+
+## 8. But—Stronger AI Means You Don't Need to Understand Code? Wrong
+
+This framework made me feel a bit relieved. But then a more dangerous thought popped up:
+
+> **"AI will only get stronger anyway, so I just need to know how to prompt."**
+
+That's a common misconception in 2026.
+
+Honestly, I almost thought that way at first. But thinking it through, it's wrong.
+
+**Stronger AI doesn't make "people who don't understand" more valuable—it makes "people who do understand" scarcer.**
+
+Imagine:
+
+- AI reaches junior engineer level → juniors are replaced
+- AI reaches mid-level engineer level → mid-levels are replaced
+- AI reaches senior engineer level → ...
+
+At that point, the people who can review AI output, cover for it when it makes mistakes, and collaborate with it on higher-level judgments—**they're worth more**.
+
+Because the stronger AI gets, the fewer people can harness it. **Harnessing it requires understanding.**
+
+**"Knowing how to prompt" has never been a skill.**
+**"Being able to judge whether AI output is correct" is.**
+
+So I set myself a minimum bar—**L3 is the floor**.
+
+Not reading every line, but these four things must hold:
+
+- Understand at the architecture level (data flow / module boundaries)
+- Understand the core path (main business logic)
+- Debug a bug down to its root cause
+- Know which dependencies and services are in use
+
+**Hold these, and it doesn't matter how much AI writes.**
+**Fail to hold them—then you're not using AI; AI is replacing you.**
+
+---
+
+
+## 9. Cutting Corners Is a Legitimate Choice, but Don't Want It Both Ways
+
+Writing this, someone might want to push back:
+
+> "Most people at work are just phoning in deliveries. Who's that serious? We get paid the same anyway."
+
+That's true.
+
+**Cutting corners really is a legitimate choice.** No one says everyone has to chase career advancement—some people want a stable job, put their life's focus outside work, and not care about age-35 anxiety. That's completely OK; it's a mature life choice.
+
+**But the most uncomfortable state is neither the corner-cutter nor the serious type—it's being stuck in between: "choosing to cut corners while worrying, 'am I cutting corners?'"**
+
+That's where I was a few weeks ago.
+
+I got a deliverable requirement, used an approach that worked, but a voice inside kept judging: "This doesn't count as yours," "You're just a prompt engineer," "You're cutting corners."
+
+Later I figured it out—either choice is fine, but **you need to know clearly what you're choosing**.
+
+Otherwise you get neither the corner-cutter's ease nor the serious person's peace of mind.
+
+That's the biggest cost of being stuck in between.
+
+---
+
+
+## 10. When Every Module Becomes "Legos"—What's Left for Me?
+
+Writing this far, a deeper question jumped out—
+
+If every piece of an AI Agent can eventually be "just hooked up":
+
+- **RAG** outsourced to RAGFlow / ContextWeaver
+- **Memory** outsourced to Mem0 / Letta
+- **Context management** outsourced to Cognee / LangMem
+- **Agent orchestration** outsourced to LangGraph
+- **Tool calling** outsourced to MCP servers
+- **Models** outsourced to Anthropic / OpenAI
+- Even **"orchestration of orchestration"** outsourced to Dify / n8n / Coze
+
+**Then what's left for me?**
+
+This is an increasingly real question. I gave it a name: **"the Lego-ization of AI Agents."**
+
+Thinking about it, what's left are the things that **can't be outsourced**:
+
+1. **Which blocks to choose** (Mem0 or Letta? RAGFlow or ContextWeaver?)
+2. **How to put them together** (architecture / data flow / division of responsibilities)
+3. **Why put them together that way** (trade-offs / business constraints)
+4. **Which piece to look at when something breaks** (debugging / fault localization)
+5. **Business adaptation** (how to adapt generic modules to your scenario)
+6. **Evaluation and validation** (how do you know this thing works?)
+
+**These six—they're the new value anchors for programmers in 2026.**
+
+Looking further ahead, the value of "hand-writing a piece of RAG code" keeps dropping, while the value of judgment work keeps rising.
+
+For some people this is liberation—
+those who aren't good at hand-rolling algorithms can find a new foothold in "selection + judgment + composition."
+
+For others it's a crisis—
+those who are only used to "hand-writing code for a sense of control" and aren't used to making judgments will find it harder and harder to find a place.
+
+---
+
+
+## 11. A New Definition: What "Writing Code" Means
+
+This experience gave me a new understanding of "writing code"—
+
+**Old definition**: how many lines you typed.
+**New definition**: how many judgments you made, how many decisions you owned, how much of the "why" you understood.
+
+AI liberated the "typing" part. That doesn't turn us into "prompt engineers"—it gives us a chance to do **higher-dimensional work**.
+
+**Programmers in 2026 still write code—just not as much, and in a different way.**
+
+But the prerequisite for that shift is—**you're actually doing "higher-dimensional work,"** not handing over AI output as a black box.
+
+The former is an upgrade; the latter is a regression.
+
+The difference is whether you yourself know which one you're doing.
+
+---
+
+## 12. But — "Writing Judgment" Has an Implicit Premise
+
+At this point, I have to be honest about something.
+
+**I can hold the line at L3 now because I've had L4/L5 experience before.**
+
+**These "judgments" don't come out of nowhere — they're the accumulated sediment of past coding experience.**
+
+---
+
+So the new definition of "writing judgment instead of writing code" holds up —
+
+**but it comes with an implicit premise:**
+
+> **You have to have written code first before you're qualified to write only judgment.**
+
+If someone works only at L3 from their very first day in the industry, has never seriously read the core code of a system, has never manually debugged an atypical problem —
+
+their "judgment" is actually **floating in thin air**.
+
+- It's not judgment; it's **pattern matching**
+- It's not understanding; it's **parroting a GitHub README**
+- It's not technology selection; it's **trusting ChatGPT's recommendations**
+
+---
+
+This is the biggest hidden worry of the AI era —
+
+**newcomers may never get the chance to build foundational intuition.**
+
+They start out with prompt + AI generation + black-box delivery. It looks like what we do, but **the foundation of their judgment is empty**.
+
+And worse — **they often don't know their foundation is empty**.
+
+Because AI-generated code looks right, runs right, and passes every benchmark. **You only find out whether you have a foundation when you need to make an "atypical judgment."**
+
+By then, it's already too late.
+
+---
+
+So —
+
+- If you're a veteran programmer who has already written code, L3 is a legitimate comfort zone.
+- If you're a programmer who entered the industry in 2026, **don't stop at L3 right away**. Even if only to reach a higher-quality L3 in the future, you have to go through L4/L5 first.
+
+**Foundational experience is a one-time growth window. Miss it, and you face a lifetime of hollowed-out capability.**
+
+---
+
+
+## 13. In Closing
+
+Back to that compliance knowledge base.
+
+I still haven't read ContextWeaver's core source code to this day (that's a weekend TODO). I don't even fully understand how RRF (Reciprocal Rank Fusion) actually fuses things mathematically.
+
+But I know:
+
+- Using it for this need is **right**
+- I **can verify** the results it produces
+- If something breaks, I **can find the module**
+- If we need to switch approaches later, I **can estimate the migration cost**
+
+Those four things together let me deliver confidently on Monday.
+
+**I'm not the author of this code. But I'm the author of this system.**
+
+This is the programmer's new identity in the AI era — **we don't write code; we write judgment.**
+
+As for my instinct to reach for LangChain the moment a requirement lands —
+
+that's not taste; it's **path dependency**. A habit I brought from my last company — sure, but **not suited to this place**. What's needed here is "working in two weeks," not "three-year evolution."
+
+My colleague's approach of "just bolt on an open-source project" is, **in this scenario, the more sophisticated judgment**.
+
+---
+
+So by the end of writing this, I've realized —
+
+the question I kept agonizing over — **"Does this still count as my work?"** — may have been pointed in the wrong direction.
+
+There are really three questions:
+
+- **Mental inertia** — the aesthetic I brought from my last company that "only painstaking craftsmanship counts as doing work"
+- **Comfort zone** — I only feel like I'm doing work inside a "heavyweight architecture"
+- **Company fit** — different companies inherently require different modes of working
+
+So "does this count as mine?" — there's no universal answer.
+
+**At my last company, the answer was "yes"; here, it can be "yes" too — my definition of my own work just needs to change along with it.**
+
+- Before, I wrote code; now I make judgments
+- Before, I hand-crafted architectures; now I select + compose + verify
+- Before, "output" meant "lines of code"; now, "output" means "a system that runs"
+
+It's that I haven't switched over yet — not that this job isn't "legitimate" enough.
+
+---
+
+_— Written late on a Saturday night during my second week on the job, after talking with my AI all night long._
+
+_May we all be able to tell the difference: what is just going through the motions, what is mental inertia, and what is doing work we truly believe in._

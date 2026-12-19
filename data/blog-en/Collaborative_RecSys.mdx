@@ -1,0 +1,299 @@
+---
+title: 'Collaborative Filtering Recommender System: Hands-On Lab'
+date: '2025-04-28'
+tags:
+  - Machine Learning
+  - Recommender System
+  - Collaborative Filtering
+draft: false
+summary: >-
+  In this lab, you will implement collaborative filtering to build a movie
+  recommender system. Through theory explanations, code implementation, and
+  hands-on practice, you will gain a deep understanding of the core principles
+  behind collaborative filtering. Let's get started!
+authors:
+  - allen
+sourceHash: 138b064c85330dbe
+---
+Welcome to this hands-on lab on collaborative filtering recommender systems! In this lab, you will implement a collaborative filtering algorithm and apply it to a movie rating dataset. Through this exercise, you will learn how to generate personalized movie recommendations from user rating data.
+
+
+## Outline
+
+- [1 - Notation](#1)
+- [2 - Recommender Systems](#2)
+- [3 - Movie Rating Dataset](#3)
+- [4 - Collaborative Filtering Learning Algorithm](#4)
+  - [4.1 - Collaborative Filtering Cost Function](#4.1)
+    - [Exercise 1](#ex01)
+- [5 - Learning Movie Recommendations](#5)
+- [6 - Recommendations](#6)
+- [7 - Summary](#7)
+
+
+## Packages
+
+In this lab, we will use the following Python packages:
+
+- **[NumPy](https://numpy.org/)**: for efficient numerical computation and array operations.
+- **[TensorFlow](https://www.tensorflow.org/)**: for building and training machine learning models.
+- **`recsys_utils.py`**: contains helper functions for loading and processing data.
+
+```python
+import numpy as np
+import tensorflow as tf
+from tensorflow import keras
+from recsys_utils import *
+```
+
+<a name="1"></a>
+
+## 1 - Notation
+
+In this lab, we will use the following notation for variables and parameters:
+
+| **General Notation** | **Description**                                              | **Python (if applicable)** |
+| -------------------- | ------------------------------------------------------------ | -------------------------- |
+| $r(i,j)$             | Scalar; = 1 if user $j$ rated movie $i$, otherwise = 0       |                            |
+| $y(i,j)$             | Scalar; rating given by user $j$ to movie $i$ (if $r(i,j) = 1$) |                            |
+| $\mathbf{w}^{(j)}$   | Vector; parameters for user $j$                               |                            |
+| $b^{(j)}$            | Scalar; bias parameter for user $j$                           |                            |
+| $\mathbf{x}^{(i)}$   | Vector; feature vector for movie $i$                          |                            |
+| $n_u$                | Number of users                                               | `num_users`                |
+| $n_m$                | Number of movies                                              | `num_movies`               |
+| $n$                  | Number of features                                            | `num_features`             |
+| $\mathbf{X}$         | Matrix composed of $\mathbf{x}^{(i)}$                         | `X`                        |
+| $\mathbf{W}$         | Matrix composed of $\mathbf{w}^{(j)}$                         | `W`                        |
+| $\mathbf{b}$         | Vector composed of $b^{(j)}$                                  | `b`                        |
+| $\mathbf{R}$         | Matrix composed of $r(i,j)$                                   | `R`                        |
+
+<a name="2"></a>
+
+## 2 - Recommender Systems
+
+Collaborative filtering is a powerful recommendation system technique that predicts a user's preference for unrated items by analyzing similarities among users. In this lab, we will implement a collaborative filtering algorithm and apply it to a movie rating dataset.
+
+The goal of collaborative filtering is to generate a "parameter vector" for each user that reflects their movie preferences, and a "feature vector" for each movie. By computing the dot product of a user's parameter vector and a movie's feature vector (plus a bias term), we can predict the user's rating for a particular movie.
+
+The collaborative filtering learning process is as follows:
+
+- **Learning phase**: Use existing user rating data (such as the matrix $Y$ and indicator matrix $R$) to train the model and learn user parameters $\mathbf{W}$, movie features $\mathbf{X}$, and biases $\mathbf{b}$.
+- **Prediction phase**: Use the trained model to recommend unrated movies to users.
+
+<a name="3"></a>
+
+## 3 - Movie Rating Dataset
+
+The dataset used in this lab comes from the [MovieLens "ml-latest-small"](https://grouplens.org/datasets/movielens/latest/) dataset. It contains rating information for movies from around 2000 onward, including $n_u = 443$ users and $n_m = 4778$ movies.
+
+- **Data loading**: We will use the `load_ratings_small()` function to load rating data into matrices $Y$ and $R$.
+- **$Y$**: An $n_m \times n_u$ matrix storing user ratings for movies (ratings range from 0.5 to 5 in steps of 0.5; unrated movies are 0).
+- **$R$**: A binary indicator matrix, where $R(i,j) = 1$ if user $j$ rated movie $i$, otherwise 0.
+
+In addition, we will load the precomputed parameters $\mathbf{X}$, $\mathbf{W}$, and $\mathbf{b}$, which will be optimized during subsequent training.
+
+```python
+# 加载数据
+X, W, b, num_movies, num_features, num_users = load_precalc_params_small()
+Y, R = load_ratings_small()
+
+print("Y", Y.shape, "R", R.shape)
+print("X", X.shape)
+print("W", W.shape)
+print("b", b.shape)
+print("num_features", num_features)
+print("num_movies",   num_movies)
+print("num_users",    num_users)
+```
+
+**Output:**
+
+```
+Y (4778, 443) R (4778, 443)
+X (4778, 10)
+W (443, 10)
+b (1, 443)
+num_features 10
+num_movies 4778
+num_users 443
+```
+
+- **Data statistics**: For example, we can compute the average rating of the first movie.
+
+```python
+tsmean = np.mean(Y[0, R[0, :].astype(bool)])
+print(f"电影 1 的平均评分：{tsmean:0.3f} / 5")
+```
+
+**Output:**
+
+```
+电影 1 的平均评分：3.400 / 5
+```
+
+<a name="4"></a>
+
+## 4 - Collaborative Filtering Learning Algorithm
+
+The core of collaborative filtering is to learn the parameters $\mathbf{X}$, $\mathbf{W}$, and $\mathbf{b}$ to minimize prediction error. Specifically, we need to implement the collaborative filtering cost function and optimize the parameters using gradient descent.
+
+<a name="4.1"></a>
+### 4.1 - Collaborative Filtering Cost Function
+
+The collaborative filtering cost function is defined as follows:
+
+$$
+J(\mathbf{x}^{(0)}, \ldots, \mathbf{x}^{(n_m-1)}, \mathbf{w}^{(0)}, b^{(0)}, \ldots, \mathbf{w}^{(n_u-1)}, b^{(n_u-1)}) = \left[ \frac{1}{2} \sum_{(i,j):r(i,j)=1} (\mathbf{w}^{(j)} \cdot \mathbf{x}^{(i)} + b^{(j)} - y^{(i,j)})^2 \right] + \underbrace{\left[ \frac{\lambda}{2} \sum_{j=0}^{n_u-1} \sum_{k=0}^{n-1} (\mathbf{w}_k^{(j)})^2 + \frac{\lambda}{2} \sum_{i=0}^{n_m-1} \sum_{k=0}^{n-1} (\mathbf{x}_k^{(i)})^2 \right]}_{\text{正则化项}}
+$$
+
+- **First part**: Measures the error between the model's predictions and the actual ratings.
+- **Second part**: Regularization term used to prevent overfitting.
+
+<a name="ex01"></a>
+#### Exercise 1: Implement the Collaborative Filtering Cost Function
+
+The cost function `cofi_cost_func` that needs to be implemented is shown below:
+
+```python
+def cofi_cost_func(X, W, b, Y, R, lambda_):
+    """
+    返回协同过滤的成本。
+
+    参数：
+        X (ndarray (num_movies, num_features)): 电影特征矩阵
+        W (ndarray (num_users, num_features)): 用户参数矩阵
+        b (ndarray (1, num_users)): 用户偏置向量
+        Y (ndarray (num_movies, num_users)): 用户对电影的评分矩阵
+        R (ndarray (num_movies, num_users)): 指示矩阵，R(i,j) = 1 如果用户 j 评分了电影 i
+        lambda_ (float): 正则化参数
+
+    返回：
+        J (float): 成本值
+    """
+    nm, nu = Y.shape
+    J = 0
+
+    ### START CODE HERE ###
+    for j in range(nu):
+        w = W[j, :]
+        b_j = b[0, j]
+        for i in range(nm):
+            x = X[i, :]
+            y = Y[i, j]
+            r = R[i, j]
+            J += np.square(r * (np.dot(w, x) + b_j - y))
+    J = J / 2
+    J += (lambda_ / 2) * (np.sum(np.square(W)) + np.sum(np.square(X)))
+    ### END CODE HERE ###
+
+    return J
+```
+
+<a name="5"></a>
+
+## 5 - Learning Movie Recommendations
+
+Now, we will use gradient descent to optimize the parameters $\mathbf{X}$, $\mathbf{W}$, and $\mathbf{b}$. The training process is as follows:
+
+```python
+# 初始化参数
+tf.random.set_seed(1234)
+W = tf.Variable(tf.random.normal((num_users, num_features), dtype=tf.float64), name='W')
+X = tf.Variable(tf.random.normal((num_movies, num_features), dtype=tf.float64), name='X')
+b = tf.Variable(tf.random.normal((1, num_users), dtype=tf.float64), name='b')
+
+# 优化器
+optimizer = keras.optimizers.Adam(learning_rate=1e-1)
+
+# 训练循环
+iterations = 200
+lambda_ = 1
+for iter in range(iterations):
+    with tf.GradientTape() as tape:
+        cost_value = cofi_cost_func_v(X, W, b, Ynorm, R, lambda_)
+    grads = tape.gradient(cost_value, [X, W, b])
+    optimizer.apply_gradients(zip(grads, [X, W, b]))
+    if iter % 20 == 0:
+        print(f"Training loss at iteration {iter}: {cost_value:0.1f}")
+```
+
+<a name="6"></a>
+
+## 6 - Recommendations
+
+Using the trained model, we can generate movie recommendations for users. For example:
+
+```python
+# 预测所有电影的评分
+p = np.matmul(X.numpy(), np.transpose(W.numpy())) + b.numpy()
+my_predictions = p[:, 0]
+
+# 排序并显示推荐
+ix = tf.argsort(my_predictions, direction='DESCENDING')
+for i in range(10):
+    j = ix[i]
+    print(f'Predicting rating {my_predictions[j]:0.2f} for movie {movieList[j]}')
+```
+
+### 6.1 - Why Collaborative Filtering Sometimes Recommends Very "Similar" Items
+
+If you see a recommendation list that looks overly homogeneous (for example, all movies are from the same genre), it is usually not a bug in the program. Instead, the model is leaning toward the "safest preference direction."
+
+Common causes:
+
+- The user's rating history covers a narrow range, so there is insufficient information in the vector space.
+- Popular movies have more samples, making gradient updates more stable.
+- Regularization is too large, causing the model to be overly conservative.
+
+Things you can try:
+
+1. Slightly decrease `lambda_` and observe how personalization changes.
+2. Add diversity constraints during re-ranking (deduplicate within the same genre).
+3. Increase exploration weight for less popular but highly rated movies.
+
+### 6.2 - Collaborative Filtering Debugging Checklist
+
+- [ ] Are the shapes of `Y` and `R` consistent?
+- [ ] Have the ratings been mean-normalized first?
+- [ ] Is the training loss decreasing steadily?
+- [ ] Are there any `nan` / `inf` values?
+- [ ] Are the recommendation results dominated by "popularity bias"?
+
+### 6.3 - Interactive Visualizations
+
+<IframeEmbed
+  src="/visualizations/collab-recsys-matrix-factorization.html"
+  minHeight={760}
+  title="协同过滤矩阵分解可视化"
+/>
+
+<IframeEmbed
+  src="/visualizations/collab-recsys-cost-surface.html"
+  minHeight={760}
+  title="协同过滤成本曲面直觉"
+/>
+
+<IframeEmbed
+  src="/visualizations/collab-recsys-topn-explorer.html"
+  minHeight={760}
+  title="协同过滤 TopN 结果探索"
+/>
+
+<a name="7"></a>
+
+## 7 - Summary
+
+In this lab, you successfully mastered the core implementation of a collaborative filtering recommender system. Here are the key takeaways from this session:
+
+- **Algorithm practice**: You implemented the collaborative filtering cost function and gradient descent optimization by hand, deepening your understanding of how user parameters and movie features interact.
+- **Model training**: You built a recommendation model with TensorFlow and optimized it over 200 iterations, significantly reducing the error between predicted and actual ratings.
+- **Practical application**: Using the MovieLens dataset, you built a system capable of generating personalized movie recommendations and produced a top-10 recommendation list for users.
+- **Regularization techniques**: You introduced an L2 regularization term into the cost function, effectively preventing overfitting and improving the model's generalization ability.
+
+As a next step, you can try adjusting the learning rate (for example, 0.05 or 0.2) or the regularization parameter (for example, 0.5 or 2) to observe how the model's behavior changes, or take on a larger-scale recommendation task with the full MovieLens dataset (containing 27,000 movies).
+
+---
+
+The complete code is open-sourced in the [GitHub repository](https://github.com/kkkano/machine-learning-notebook/blob/main/C3/W2_Collaborative_RecSys.ipynb).
+
+**Some of the content and ideas in this post are based on [Andrew Ng](https://www.andrewng.org/)'s explanations in the [Coursera Machine Learning course](https://www.coursera.org/learn/machine-learning). We thank him for his outstanding contributions to the field of machine learning.**

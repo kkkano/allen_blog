@@ -4,17 +4,19 @@ import { useContext } from 'react'
 import siteMetadata from '@/data/siteMetadata'
 import Icon from './Icon'
 import { OpenSearch } from './Search'
+import { useLocale } from './LocaleProvider'
 
 export default function SearchButton({ label = false }: { label?: boolean }) {
   const { open, prefetch } = useContext(OpenSearch)
+  const { t } = useLocale()
   const provider = siteMetadata.search?.provider
   if (provider !== 'kbar') return null
 
   return (
     <button
       type="button"
-      aria-label="搜索文章"
-      title="搜索文章 (Ctrl K)"
+      aria-label={t.searchAria}
+      title={t.searchTitle}
       data-search=""
       onPointerEnter={prefetch}
       onFocus={prefetch}
@@ -23,7 +25,7 @@ export default function SearchButton({ label = false }: { label?: boolean }) {
       <Icon name="search" size={label ? 17 : 20} />
       {label && (
         <>
-          搜索文章 <kbd>Ctrl K</kbd>
+          {t.searchLabel} <kbd>Ctrl K</kbd>
         </>
       )}
     </button>

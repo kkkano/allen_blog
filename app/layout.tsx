@@ -9,6 +9,9 @@ import Footer from '@/components/Footer'
 import ActivityTracker from '@/components/ActivityTracker'
 import siteMetadata from '@/data/siteMetadata'
 import { ThemeProviders } from './theme-providers'
+import { LocaleProvider } from '@/components/LocaleProvider'
+import { getLocale } from '@/lib/locale.server'
+import { getMessages } from '@/lib/i18n'
 import { Metadata } from 'next'
 
 export const metadata: Metadata = {
@@ -62,12 +65,14 @@ export const metadata: Metadata = {
   },
 }
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const basePath = process.env.BASE_PATH || ''
   const iconPath = `${basePath}/static/favicons`
+  const locale = await getLocale()
+  const t = getMessages(locale)
 
   return (
-    <html lang={siteMetadata.language} suppressHydrationWarning>
+    <html lang={locale === 'en' ? 'en' : 'zh-CN'} suppressHydrationWarning>
       <link
         rel="apple-touch-icon"
         sizes="180x180"
@@ -101,20 +106,24 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <div className="ambient-gradient" aria-hidden="true" />
         <ThemeProviders>
-          <ActivityTracker />
-          <UmamiAnalytics umamiWebsiteId={siteMetadata.analytics?.umamiAnalytics?.umamiWebsiteId} />
-          <MotionProvider>
-            <Search>
-              <a className="skip" href="#content">
-                跳到正文
-              </a>
-              <Header />
-              <main id="content" tabIndex={-1}>
-                {children}
-              </main>
-              <Footer />
-            </Search>
-          </MotionProvider>
+          <LocaleProvider initialLocale={locale}>
+            <ActivityTracker />
+            <UmamiAnalytics
+              umamiWebsiteId={siteMetadata.analytics?.umamiAnalytics?.umamiWebsiteId}
+            />
+            <MotionProvider>
+              <Search>
+                <a className="skip" href="#content">
+                  {t.skipToContent}
+                </a>
+                <Header />
+                <main id="content" tabIndex={-1}>
+                  {children}
+                </main>
+                <Footer />
+              </Search>
+            </MotionProvider>
+          </LocaleProvider>
         </ThemeProviders>
       </body>
     </html>

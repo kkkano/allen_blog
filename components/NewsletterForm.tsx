@@ -3,6 +3,7 @@
 import Icon from './Icon'
 import { FormEvent, useEffect, useRef, useState } from 'react'
 import { recordNewsletterSubmission } from './ActivityTracker'
+import { useLocale } from './LocaleProvider'
 
 type NewsletterResponse = {
   error?: string
@@ -13,12 +14,13 @@ type NewsletterResponse = {
 type Status = 'idle' | 'submitting' | 'success' | 'error'
 
 export default function NewsletterForm({
-  title = '订阅新文章',
+  title,
   apiUrl = '/api/newsletter',
 }: {
   title?: string
   apiUrl?: string
 }) {
+  const { t } = useLocale()
   const sectionRef = useRef<HTMLElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const configLoadedRef = useRef(false)
@@ -28,6 +30,7 @@ export default function NewsletterForm({
   const [embedAction, setEmbedAction] = useState('')
 
   const formAction = apiUrl === '/api/newsletter' ? embedAction : ''
+  const resolvedTitle = title || t.newsletterTitle
 
   useEffect(() => {
     if (apiUrl !== '/api/newsletter' || configLoadedRef.current) return
@@ -81,7 +84,7 @@ export default function NewsletterForm({
       recordNewsletterSubmission()
       setStatus('idle')
       setFallbackUrl('')
-      setMessage('请在新页面完成验证，再查看邮箱中的确认信。')
+      setMessage(t.newsletterVerifyHint)
       return
     }
 
@@ -110,7 +113,7 @@ export default function NewsletterForm({
 
       if (!response.ok || data.error || !data.message) {
         setStatus('error')
-        setMessage(data.error || '暂时无法订阅，请稍后重试。')
+        setMessage(data.error || t.newsletterError)
         setFallbackUrl(data.fallbackUrl || '')
         return
       }
@@ -120,14 +123,14 @@ export default function NewsletterForm({
       setMessage(data.message)
     } catch {
       setStatus('error')
-      setMessage('网络连接失败，请稍后重试。')
+      setMessage(t.newsletterNetworkError)
     }
   }
 
   return (
     <section className="letter" ref={sectionRef}>
       <h2>
-        <Icon name="mail" size={24} /> {title}
+        <Icon name="mail" size={24} /> {resolvedTitle}
       </h2>
       <form
         action={formAction || undefined}
@@ -141,15 +144,19 @@ export default function NewsletterForm({
         <input
           ref={inputRef}
           type="email"
-          aria-label="邮箱地址"
+          aria-label={t.newsletterEmailAria}
           name="email"
           required
           autoComplete="email"
-          placeholder={isSubmitted ? '已提交' : '你的邮箱地址'}
+          placeholder={isSubmitted ? t.newsletterSubmitted : t.newsletterPlaceholder}
           disabled={isSubmitting || isSubmitted}
         />
         <button type="submit" disabled={isSubmitting || isSubmitted}>
-          {isSubmitting ? '提交中…' : isSubmitted ? '已提交' : '订阅'}{' '}
+          {isSubmitting
+            ? t.newsletterSubmitting
+            : isSubmitted
+              ? t.newsletterSubmitted
+              : t.newsletterSubmit}{' '}
           <Icon name={isSubmitted ? 'check' : 'right'} size={16} />
         </button>
       </form>
@@ -160,7 +167,7 @@ export default function NewsletterForm({
             <>
               {' '}
               <a href={fallbackUrl} target="_blank" rel="noopener noreferrer">
-                备用订阅入口
+                {t.newsletterFallback}
               </a>
             </>
           )}

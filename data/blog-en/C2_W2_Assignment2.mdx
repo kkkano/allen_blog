@@ -1,0 +1,676 @@
+---
+title: 'Multi-class Classification Neural Network: Handwritten Digit 0-9 Recognition'
+date: '2025-03-31'
+tags:
+  - Machine Learning
+  - Deep Learning
+  - TensorFlow
+  - Keras
+  - Neural Networks
+  - Multiclass Classification
+  - Python
+draft: false
+summary: >-
+  This hands-on TensorFlow guide explains how to build a neural network for
+  multi-class recognition of handwritten digits 0-9, covering model design,
+  training optimization, and result analysis.
+authors:
+  - Allen
+sourceHash: 45a62ffe5881ed0b
+---
+# A Practical Guide to Handwritten Digit Recognition with Neural Networks
+
+---
+
+
+## Welcome
+
+In artificial intelligence, handwritten digit recognition is a classic introductory case. It not only helps us understand the fundamental principles of neural networks but can also be applied directly to real-world scenarios (such as postal code recognition and bank check processing). This article walks you through detailed steps to build a TensorFlow-based neural network model from scratch and solve a multi-class classification problem. By combining hands-on code with theory, you will master the following core skills:
+
+- The mathematical principles and implementation of activation functions (ReLU, Softmax)
+- The process of building and training a neural network model
+- Techniques for model evaluation and result visualization
+
+---
+
+
+## Table of Contents
+
+- [1. Environment and Data Preparation](#1)
+  - [1.1 Environment Setup](#1)
+  - [1.2 Dataset Loading and Preview](#1)
+- [2. Key Components Explained](#2)
+  - [2.1 ReLU Activation Function](#2.1)
+  - [2.2 Softmax Function](#2.2)
+- [3. Neural Network Construction](#3)
+  - [3.1 Model Architecture Design](#3.1)
+  - [3.2 Loss Function and Optimizer Configuration](#3.2)
+  - [3.3 Model Training](#3.3)
+- [4. Model Evaluation and Prediction](#4)
+  - [4.1 Accuracy Calculation](#4.1)
+  - [4.2 Result Visualization Verification](#4.2)
+  - [4.3 Error Analysis](#4.3)
+- [5. Advanced Optimization Suggestions](#5)
+  - [5.1 Hyperparameter Tuning](#5.1)
+  - [5.2 Data Augmentation](#5.2)
+  - [5.3 Model Structure Improvements](#5.3)
+- [6. Complete Code Integration](#6)
+  - [6.1 Interactive Visualization Exploration](#6.1)
+  - [6.2 Deep Dive into Softmax and Cross-Entropy](#6.2)
+  - [6.3 Common Problems and Solutions](#6.3)
+  - [6.4 Summary of Practical Tips](#6.4)
+- [7. Summary and Outlook](#7)
+
+---
+
+
+## 1. Environment and Data Preparation
+
+<a name="1"></a>
+
+### 1.1 Environment Setup
+
+```python
+import numpy as np
+import logging
+import tensorflow as tf
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import Dense
+from tensorflow.keras.activations import linear, relu, sigmoid
+import matplotlib.pyplot as plt
+plt.style.use('./deeplearning.mplstyle')
+
+# 配置日志与随机种子
+logging.getLogger("tensorflow").setLevel(logging.ERROR)
+tf.autograph.set_verbosity(0)
+tf.random.set_seed(1234)  # 确保结果可复现
+```
+
+### 1.2 Dataset Loading and Preview
+
+We use a subset of the MNIST dataset (5,000 20×20 grayscale images):
+
+```python
+X, y = load_data()  # X: (5000,400), y: (5000,1)
+print(f"数据维度：X.shape={X.shape}, y.shape={y.shape}")
+```
+
+#### Data Visualization Example
+
+```python
+# 随机展示64张图像
+fig, axes = plt.subplots(8,8,figsize=(5,5))
+for i,ax in enumerate(axes.flat):
+    idx = np.random.randint(X.shape[0])
+    ax.imshow(X[idx].reshape(20,20).T, cmap='gray')
+    ax.set_title(f"Label: {y[idx][0]}")
+    ax.axis('off')
+plt.tight_layout()
+plt.show()
+```
+
+---
+
+<a name="2"></a>
+
+
+## 2. Key Components Explained
+
+<a name="2.1"></a>
+
+### 2.1 ReLU Activation Function
+
+**Mathematical definition**:
+
+$$
+\text{ReLU}(z) = \max(0, z)
+$$
+
+**Characteristics**:
+
+- **Nonlinearity**: Solves the problem that linear models cannot fit complex relationships
+- **Computationally efficient**: Only needs to check whether the value is positive or negative, avoiding exponential operations
+- **Mitigates vanishing gradients**: When the input is large, the gradient remains 1
+
+**Code implementation and visualization**:
+
+```python
+def relu(z):
+    return np.maximum(0, z)
+
+z = np.linspace(-10, 10, 100)
+plt.plot(z, relu(z), label='ReLU')
+plt.plot(z, sigmoid(z), label='Sigmoid')
+plt.legend()
+plt.title('激活函数对比')
+plt.show()
+```
+
+![Data plot](/static/images/MLc2/outputc2w201.png)
+
+<a name="2.2"></a>
+
+### 2.2 Softmax Function
+
+**Mathematical definition**:
+
+$$
+a_j = \frac{e^{z_j}}{\sum_{k=0}^{N-1} e^{z_k}}
+$$
+
+**Implementation and verification**:
+
+```python
+def my_softmax(z):
+    ez = np.exp(z)
+    return ez / np.sum(ez)
+
+# 测试示例
+test_z = np.array([1., 2., 3., 4.])
+print("自定义Softmax结果：", my_softmax(test_z))
+print("TensorFlow实现结果：", tf.nn.softmax(test_z).numpy())
+```
+
+**Output comparison**:
+
+```
+自定义Softmax结果： [0.03 0.09 0.24 0.64]
+TensorFlow实现结果： [0.03 0.09 0.24 0.64]
+```
+
+---
+
+<a name="3"></a>
+
+
+## 3. Neural Network Construction
+
+<a name="3.1"></a>
+
+### 3.1 Model Architecture Design
+
+A three-layer fully connected network is used:
+
+- **Input layer**: 400 nodes (corresponding to the 20×20 image pixels)
+- **Hidden layer 1**: 25 nodes + ReLU activation
+- **Hidden layer 2**: 15 nodes + ReLU activation
+- **Output layer**: 10 nodes + linear activation (Softmax is implemented in the loss function)
+
+```python
+model = Sequential([
+    Dense(25, activation='relu', input_shape=(400,), name='Hidden1'),
+    Dense(15, activation='relu', name='Hidden2'),
+    Dense(10, activation='linear', name='Output')
+], name='DigitRecognizer')
+
+model.summary()
+```
+
+**Output model structure**:
+
+```
+Model: "DigitRecognizer"
+_________________________________________________________________
+ Layer (type)                Output Shape              Param #
+=================================================================
+ Hidden1 (Dense)             (None, 25)                10025
+ Hidden2 (Dense)             (None, 15)                390
+ Output (Dense)              (None, 10)                160
+=================================================================
+Total params: 10,575
+```
+
+<a name="3.2"></a>
+
+### 3.2 Loss Function and Optimizer Configuration
+
+```python
+model.compile(
+    loss=tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True),
+    optimizer=tf.keras.optimizers.Adam(learning_rate=0.001)
+)
+```
+
+<a name="3.3"></a>
+
+### 3.3 Model Training
+
+```python
+history = model.fit(X, y, epochs=40, verbose=1)
+```
+
+**Training process visualization**:
+
+```python
+def plot_loss(history):
+    plt.plot(history.history['loss'])
+    plt.title('Training Loss')
+    plt.xlabel('Epochs')
+    plt.ylabel('Loss')
+    plt.show()
+
+plot_loss(history)
+```
+
+---
+
+<a name="4"></a>
+
+
+## 4. Model Evaluation and Prediction
+
+<a name="4.1"></a>
+
+### 4.1 Accuracy Calculation
+
+```python
+predictions = model.predict(X)
+predicted_labels = np.argmax(predictions, axis=1)
+accuracy = np.mean(predicted_labels == y.squeeze())
+print(f"训练集准确率：{accuracy:.2%}")
+```
+
+<a name="4.2"></a>
+
+### 4.2 Result Visualization Verification
+
+```python
+# 随机展示预测结果
+fig, axes = plt.subplots(8,8,figsize=(5,5))
+for i,ax in enumerate(axes.flat):
+    idx = np.random.randint(X.shape[0])
+    img = X[idx].reshape(20,20).T
+    ax.imshow(img, cmap='gray')
+    pred = np.argmax(tf.nn.softmax(model.predict(X[idx:idx+1])))
+    ax.set_title(f"实际: {y[idx][0]} | 预测: {pred}")
+    ax.axis('off')
+plt.tight_layout()
+plt.show()
+```
+
+![Data plot](/static/images/MLc2/outputc2w2.png)
+
+<a name="4.3"></a>
+
+### 4.3 Error Analysis
+
+```python
+def display_errors(model, X, y):
+    errors = []
+    predictions = model.predict(X)
+    pred_labels = np.argmax(predictions, axis=1)
+    for i in range(len(X)):
+        if pred_labels[i] != y[i]:
+            errors.append(i)
+    print(f"总错误数：{len(errors)}")
+    # 展示部分错误样本（示例）
+    fig, axes = plt.subplots(2,5,figsize=(10,4))
+    for i,ax in enumerate(axes.flat):
+        if i < len(errors):
+            idx = errors[i]
+            ax.imshow(X[idx].reshape(20,20).T, cmap='gray')
+            ax.set_title(f"实际: {y[idx]} | 预测: {pred_labels[idx]}")
+            ax.axis('off')
+    plt.tight_layout()
+    return len(errors)
+
+display_errors(model, X, y)
+```
+
+---
+
+<a name="5"></a>
+
+
+## 5. Advanced Optimization Suggestions
+
+<a name="5.1"></a>
+
+### 5.1 Hyperparameter Tuning
+
+- **Learning rate adjustment**: Try a range from `0.0001` to `0.01`
+- **Batch size**: Increasing batch_size (e.g., `64`) may speed up training
+- **Regularization**: Add a Dropout layer or L2 regularization:
+  ```python
+  from tensorflow.keras.layers import Dropout
+  model.add(Dense(25, activation='relu'))
+  model.add(Dropout(0.2))  # 20%神经元随机失活
+  ```
+
+<a name="5.2"></a>
+
+### 5.2 Data Augmentation
+
+- **Rotation/translation**: Use `ImageDataGenerator` for data augmentation
+- **Normalization**: Scale pixel values to the `[0,1]` range:
+  ```python
+  X_normalized = X / 255.0
+  ```
+  <a name="5.3"></a>
+
+### 5.3 Model Structure Improvements
+
+- **Increase the number of layers**: Try adding a third hidden layer (e.g., `Dense(10)`)
+- **Adjust the number of nodes**: For example, use a `400→50→20→10` structure
+
+---
+
+<a name="6"></a>
+
+
+## 6. Complete Code Integration
+
+```python
+# 完整代码示例（含所有步骤）
+import numpy as np
+import tensorflow as tf
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import Dense, Dropout
+import matplotlib.pyplot as plt
+
+# 数据加载
+X, y = load_data()
+
+# 模型构建
+model = Sequential([
+    Dense(25, activation='relu', input_shape=(400,)),
+    Dropout(0.2),
+    Dense(15, activation='relu'),
+    Dense(10, activation='linear')
+])
+
+# 编译与训练
+model.compile(
+    loss=tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True),
+    optimizer='adam'
+)
+history = model.fit(X, y, epochs=40, verbose=1)
+
+# 评估与可视化
+plot_loss(history)
+display_errors(model, X, y)
+```
+
+---
+
+<a name="6.1"></a>
+
+## 6.1 Interactive Visualization Exploration
+
+To make the inner workings of a multi-class neural network easier to understand, we have prepared three interactive visualization tools:
+
+### 6.1.1 Softmax Probability Distribution Visualization
+
+<IframeEmbed
+  src="/static/html/softmax_visualization.html"
+  minHeight={820}
+  title="Softmax概率分布可视化"
+/>
+
+This visualization shows how the Softmax function converts raw outputs into a probability distribution:
+
+- Adjust the temperature parameter to observe how the probability distribution changes
+- Understand why the output layer uses the linear activation + Softmax combination
+- Observe how different logit values affect the final prediction
+
+### 6.1.2 Multi-class Training Process Animation
+
+<IframeEmbed
+  src="/static/html/multiclass_training_animation.html"
+  minHeight={920}
+  title="多分类训练过程动画"
+/>
+
+Observe the model training process in real time:
+
+- The loss function's descent curve (SparseCategoricalCrossentropy)
+- Accuracy changes for each class
+- Dynamic updates to the confusion matrix
+- The effect of the learning rate on convergence speed
+
+### 6.1.3 3D Decision Boundary Visualization
+
+<IframeEmbed
+  src="/static/html/multiclass_decision_boundary.html"
+  minHeight={860}
+  title="决策边界3D可视化"
+/>
+
+Use PCA dimensionality reduction to display the decision boundaries for the 10 digit classes:
+
+- Observe how different digits are distributed in feature space
+- Understand how neural networks partition complex nonlinear boundaries
+- Identify digit pairs that are easily confused (e.g., 4 and 9, 3 and 8)
+
+---
+
+<a name="6.2"></a>
+
+
+## 6.2 Deep Understanding of Softmax and Cross-Entropy
+
+### 6.2.1 Why Use SparseCategoricalCrossentropy?
+
+**Mathematical principle**:
+For multi-class classification, the cross-entropy loss is defined as:
+
+$$
+L = -\sum_{i=1}^{N} \sum_{j=1}^{K} y_{ij} \log(\hat{y}_{ij})
+$$
+
+where:
+
+- $N$ is the number of samples
+- $K$ is the number of classes (10 here)
+- $y_{ij}$ is the one-hot encoding of the true label
+- $\hat{y}_{ij}$ is the predicted probability output by Softmax
+
+**Advantages of the Sparse version**:
+
+```python
+# 标准版本需要one-hot编码
+y_onehot = tf.keras.utils.to_categorical(y, num_classes=10)
+loss = tf.keras.losses.CategoricalCrossentropy(from_logits=True)
+
+# Sparse版本直接使用整数标签（节省内存）
+loss = tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True)
+```
+
+**Importance of `from_logits=True`**:
+
+```python
+# ❌ 数值不稳定（可能导致NaN）
+model.add(Dense(10, activation='softmax'))
+model.compile(loss='sparse_categorical_crossentropy')
+
+# ✅ 数值稳定（推荐）
+model.add(Dense(10, activation='linear'))
+model.compile(
+    loss=tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True)
+)
+```
+
+### 6.2.2 Temperature Scaling
+
+Adjust the "confidence level" of Softmax:
+
+```python
+def softmax_with_temperature(logits, temperature=1.0):
+    """
+    temperature < 1: 增强自信度（概率分布更尖锐）
+    temperature > 1: 降低自信度（概率分布更平滑）
+    """
+    scaled_logits = logits / temperature
+    return tf.nn.softmax(scaled_logits)
+
+# 示例
+logits = np.array([2.0, 1.0, 0.1])
+print("T=0.5:", softmax_with_temperature(logits, 0.5))  # [0.88, 0.12, 0.00]
+print("T=1.0:", softmax_with_temperature(logits, 1.0))  # [0.66, 0.24, 0.10]
+print("T=2.0:", softmax_with_temperature(logits, 2.0))  # [0.51, 0.31, 0.18]
+```
+
+---
+
+<a name="6.3"></a>
+
+
+## 6.3 Common Issues and Solutions
+
+### Issue 1: Training Loss Does Not Decrease
+
+**Possible causes and solutions**:
+
+```python
+# 1. 学习率过大
+optimizer = tf.keras.optimizers.Adam(learning_rate=0.0001)  # 降低学习率
+
+# 2. 数据未归一化
+X_normalized = X / 255.0  # 将像素值缩放到[0,1]
+
+# 3. 权重初始化不当
+model.add(Dense(25, activation='relu',
+                kernel_initializer='he_normal'))  # 使用He初始化
+
+# 4. 梯度爆炸
+model.compile(optimizer='adam', clipnorm=1.0)  # 梯度裁剪
+```
+
+### Issue 2: Overfitting (High Training Accuracy but Low Test Accuracy)
+
+**Solutions**:
+
+```python
+from tensorflow.keras.layers import Dropout
+from tensorflow.keras.regularizers import l2
+
+model = Sequential([
+    Dense(25, activation='relu',
+          kernel_regularizer=l2(0.01)),  # L2正则化
+    Dropout(0.3),  # 30%神经元随机失活
+    Dense(15, activation='relu',
+          kernel_regularizer=l2(0.01)),
+    Dropout(0.2),
+    Dense(10, activation='linear')
+])
+
+# 早停法
+early_stop = tf.keras.callbacks.EarlyStopping(
+    monitor='val_loss', patience=5, restore_best_weights=True
+)
+history = model.fit(X, y, validation_split=0.2,
+                    epochs=100, callbacks=[early_stop])
+```
+
+### Issue 3: Particularly Low Accuracy on Some Classes
+
+**Diagnosis and optimization**:
+
+```python
+from sklearn.metrics import classification_report, confusion_matrix
+import seaborn as sns
+
+# 生成分类报告
+predictions = model.predict(X_test)
+pred_labels = np.argmax(predictions, axis=1)
+print(classification_report(y_test, pred_labels))
+
+# 绘制混淆矩阵
+cm = confusion_matrix(y_test, pred_labels)
+plt.figure(figsize=(10,8))
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues')
+plt.xlabel('Predicted')
+plt.ylabel('Actual')
+plt.title('Confusion Matrix')
+plt.show()
+
+# 针对性数据增强
+from tensorflow.keras.preprocessing.image import ImageDataGenerator
+datagen = ImageDataGenerator(
+    rotation_range=10,      # 旋转±10度
+    width_shift_range=0.1,  # 水平平移10%
+    height_shift_range=0.1, # 垂直平移10%
+    zoom_range=0.1          # 缩放10%
+)
+```
+
+---
+
+<a name="6.4"></a>
+
+
+## 6.4 Practical Tips Summary
+
+### Debugging Checklist
+
+```python
+# ✅ 数据检查
+assert X.shape[1] == 400, "输入维度错误"
+assert len(np.unique(y)) == 10, "类别数量错误"
+assert X.min() >= 0 and X.max() <= 1, "数据未归一化"
+
+# ✅ 模型检查
+assert model.layers[-1].units == 10, "输出层节点数错误"
+assert model.layers[-1].activation.__name__ == 'linear', "输出层激活函数错误"
+
+# ✅ 训练检查
+assert 'loss' in history.history, "训练失败"
+assert history.history['loss'][-1] < history.history['loss'][0], "损失未下降"
+```
+
+### Performance Optimization Suggestions
+
+1. **Use mixed-precision training** (GPU acceleration):
+
+   ```python
+   from tensorflow.keras import mixed_precision
+   policy = mixed_precision.Policy('mixed_float16')
+   mixed_precision.set_global_policy(policy)
+   ```
+
+2. **Data prefetching**:
+
+   ```python
+   dataset = tf.data.Dataset.from_tensor_slices((X, y))
+   dataset = dataset.shuffle(5000).batch(32).prefetch(tf.data.AUTOTUNE)
+   model.fit(dataset, epochs=40)
+   ```
+
+3. **Learning rate scheduling**:
+   ```python
+   lr_schedule = tf.keras.callbacks.ReduceLROnPlateau(
+       monitor='loss', factor=0.5, patience=3, min_lr=1e-6
+   )
+   ```
+
+### Directions for Further Learning
+
+- **Convolutional Neural Networks (CNNs)**: Use Conv2D layers to improve image recognition performance
+- **Transfer learning**: Use pretrained models (e.g., ResNet, EfficientNet)
+- **Ensemble learning**: Train multiple models and decide by voting
+- **Adversarial training**: Improve model robustness
+
+---
+
+<a name="7"></a>
+
+
+## 7. Summary and Outlook
+
+Through the practice in this article, we have:
+
+1. Mastered the design of the core components of neural networks for multi-class tasks
+2. Learned how to implement the full workflow in TensorFlow, from data processing to model deployment
+3. Understood the key roles of Softmax and ReLU in handling nonlinearity and probabilistic outputs
+
+**Suggested next steps**:
+
+- Try using a convolutional neural network (CNN) to improve model performance
+- Deploy the model as an API service (e.g., using Flask)
+- Explore other datasets (e.g., Fashion MNIST)
+
+With continuous practice and optimization, you will be able to build even stronger AI models!
+
+The complete code is open-sourced in the [GitHub repository](https://github.com/kkkano/machine-learning-notebook/blob/main/C2/W2_%E7%94%A8%E4%BA%8E%E5%A4%9A%E7%B1%BB%E5%88%86%E7%B1%BB%E7%9A%84%E7%A5%9E%E7%BB%8F%E7%BD%91%E7%BB%9C.ipynb)
+
+**Some of the content and ideas in this article are based on explanations by [Andrew Ng](https://www.andrewng.org/) in the [Coursera Machine Learning course](https://www.coursera.org/learn/machine-learning). We thank him for his outstanding contributions to the field of machine learning.**

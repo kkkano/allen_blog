@@ -1,17 +1,22 @@
 import TagCloud from '@/components/TagCloud'
 import { rankedTags } from 'lib/tags'
 import { genPageMetadata } from 'app/seo'
+import { getLocale } from '@/lib/locale.server'
+import { getMessages } from '@/lib/i18n'
 
 export const metadata = genPageMetadata({ title: 'Tags', description: 'Things I blog about' })
 
-export default function Page() {
+export default async function Page() {
+  const locale = await getLocale()
+  const t = getMessages(locale)
+
   return (
     <section className="column inner">
       <div className="page-head">
-        <h1>标签</h1>
-        <span>{rankedTags.length} 个标签</span>
+        <h1>{t.tagsTitle}</h1>
+        <span>{t.tagCount(rankedTags.length)}</span>
       </div>
-      <TagCloud tags={rankedTags} />
+      <TagCloud tags={rankedTags} locale={locale} />
     </section>
   )
 }

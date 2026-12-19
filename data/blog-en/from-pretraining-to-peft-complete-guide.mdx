@@ -1,0 +1,1252 @@
+---
+title: >-
+  From Pretraining to Parameter-Efficient Fine-Tuning: A Complete Guide to LoRA,
+  Adapter, and QLoRA
+date: '2026-02-07'
+tags:
+  - AI
+  - LLM
+  - Fine-tuning
+  - LoRA
+  - QLoRA
+  - Adapter
+  - PyTorch
+  - HuggingFace
+  - Deep Learning
+draft: false
+comments: true
+summary: >-
+  A start-from-scratch tutorial covering HuggingFace inference, pretrained LLMs,
+  full fine-tuning, and in-depth analysis of parameter-efficient fine-tuning
+  methods (Adapter, LoRA, QLoRA). Includes extensive PyTorch implementations,
+  mathematical principles, and comparative experiments.
+authors:
+  - allen
+sourceHash: b7e89cae789b3648
+---
+# From Pretraining to Parameter-Efficient Fine-Tuning: A Complete Guide to LoRA, Adapter, and QLoRA
+
+> 🎯 **Goal of this article**: If you're a developer who's curious about fine-tuning large models but has no idea where to start, this article is written for you. We'll begin with the absolute basics — "what is model inference" — and work our way up to the state-of-the-art in Parameter-Efficient Fine-Tuning (PEFT).
+
+---
+
+
+## 📑 Table of Contents
+
+- [1. Why Do We Need Fine-Tuning?](#一为什么需要微调)
+- [2. Getting Started with HuggingFace: Loading Models and Inference](#二huggingface-入门模型加载与推理)
+- [3. Pretraining: How LLMs Are Born](#三预训练llm-是怎么诞生的)
+- [4. Full Fine-Tuning: The Most Intuitive Approach](#四全量微调最直觉的方法)
+- [5. A Comparative Experiment on Fine-Tuning Strategies: Full vs. Last-Layer-Only](#五微调策略对比实验全量-vs-仅最后一层)
+- [6. Adapter: Lightweight Modular Adaptation](#六adapter轻量级模块化适配)
+- [7. LoRA: The Magic of Low-Rank Matrices](#七lora低秩矩阵的魔法)
+- [8. QLoRA: The Ultimate Efficiency of Quantization + LoRA](#八qlora量化--lora-的极致效率)
+- [9. Global Comparison: Which Method Should You Choose?](#九全局对比该选哪种方法)
+- [10. Summary and Practical Recommendations](#十总结与实践建议)
+
+---
+
+
+## 1. Why Do We Need Fine-Tuning?
+
+Picture this scenario: you download a pretrained GPT-2 model and want it to do **sentiment analysis** for you — deciding whether a movie review is positive or negative. What happens when you feed it a review directly?
+
+```python
+from transformers import pipeline
+
+generator = pipeline("text-generation", model="gpt2")
+result = generator("This movie was really", max_length=20, num_return_sequences=1)
+print(result[0]['generated_text'])
+# 输出可能是: "This movie was really good. I was so excited to see it..."
+# 但它不会告诉你"正面"还是"负面"！
+```
+
+A pretrained model is like a **well-read generalist with no specialty** — it knows a great deal about language, but it isn't particularly good at any specific task. That's why we need **fine-tuning**.
+
+### The Core Idea of Fine-Tuning
+
+```
+预训练模型（通用语言知识） + 特定任务数据（如情感分析） = 专业化模型
+```
+
+But here's the catch: directly modifying every parameter in the model (**full fine-tuning**) is expensive:
+
+| Challenge          | Description                                       |
+| ------------------ | ------------------------------------------------- |
+| 💰 Compute cost   | GPT-3 has 175 billion parameters; full fine-tuning demands massive GPU resources |
+| 📦 Storage cost   | One full copy of the model per task               |
+| 🔥 Overfitting risk | Full fine-tuning on small datasets overfits easily |
+| ⏰ Training time   | Training a large model once can take days        |
+
+This brings us to the stars of this article — **Parameter-Efficient Fine-Tuning (PEFT)** methods: LoRA, Adapter, and QLoRA. Their core philosophy is: **freeze most of the pretrained parameters and train only a small set of newly added parameters**.
+
+Before we dive into these advanced techniques, though, let's start from the fundamentals.
+
+---
+
+
+## 2. Getting Started with HuggingFace: Loading Models and Inference
+
+Before you can fine-tune anything, you need to learn how to **load** and **use** a pretrained model. HuggingFace's `transformers` library is the most popular tool for the job right now.
+
+### 2.1 Manual Inference Without pipeline
+
+Let's first look at what actually happens "under the hood." Take sentiment analysis as an example:
+
+```python
+from transformers import DistilBertForSequenceClassification, DistilBertTokenizer
+import torch
+
+# Step 1: 加载 tokenizer 和模型
+tokenizer = DistilBertTokenizer.from_pretrained(
+    "distilbert-base-uncased-finetuned-sst-2-english"
+)
+model = DistilBertForSequenceClassification.from_pretrained(
+    "distilbert-base-uncased-finetuned-sst-2-english"
+)
+
+# Step 2: 文本 → Token IDs
+text = "This movie is absolutely amazing!"
+inputs = tokenizer(text, return_tensors="pt")
+# inputs 包含: input_ids（token索引）和 attention_mask（注意力掩码）
+
+# Step 3: 前向传播
+with torch.no_grad():  # 推理时不需要计算梯度
+    outputs = model(**inputs)
+
+# Step 4: Logits → 预测结果
+logits = outputs.logits  # 原始输出，shape: [1, 2]
+probs = torch.softmax(logits, dim=-1)  # 转换为概率
+predicted_class = torch.argmax(probs, dim=-1)
+
+labels = ["NEGATIVE", "POSITIVE"]
+print(f"预测结果: {labels[predicted_class]}")
+# 输出: 预测结果: POSITIVE
+```
+
+> 💡 **Key concepts to understand**
+>
+> - **Tokenizer**: splits text into tokens and converts them into numeric IDs
+> - **input_ids**: the vocabulary index corresponding to each token
+> - **attention_mask**: tells the model which positions hold real tokens (1) and which hold padding (0)
+> - **logits**: the raw scores output by the model (before softmax normalization)
+
+> 🎨 **Interactive demo**: The visualization below shows the complete Tokenizer workflow — from raw text to Token IDs.
+
+<IframeEmbed
+  src="/visualizations/tokenization-flow.html"
+  minHeight={720}
+  title="Tokenization Flow"
+/>
+
+### 2.2 The pipeline Function: Inference in One Line
+
+Those four steps above can be condensed into a single call with `pipeline`:
+
+```python
+from transformers import pipeline
+
+# 情感分析
+classifier = pipeline(
+    "text-classification",
+    model="distilbert-base-uncased-finetuned-sst-2-english"
+)
+result = classifier("This movie is absolutely amazing!")
+print(result)
+# [{'label': 'POSITIVE', 'score': 0.9998}]
+```
+
+### 2.3 Common Tasks Supported by pipeline
+
+| Task type            | `task` argument            | Use case                       |
+| -------------------- | --------------------------- | ------------------------------ |
+| Text classification  | `text-classification`       | Sentiment analysis, spam detection |
+| Text generation      | `text-generation`           | Creative writing, dialogue generation |
+| Fill in the blank    | `fill-mask`                 | Predict masked words           |
+| Question answering   | `question-answering`        | Answer questions based on context |
+| Summarization        | `summarization`             | Summarize long documents       |
+| Translation          | `translation_en_to_fr`      | Language translation           |
+| Named entity recognition | `ner`                   | Identify people, places, and other entities |
+| Zero-shot classification | `zero-shot-classification` | Classification without training data |
+
+### 2.4 Text Generation in Practice: GPT-2
+
+```python
+from transformers import GPT2LMHeadModel, GPT2Tokenizer
+
+# 手动加载
+tokenizer = GPT2Tokenizer.from_pretrained("gpt2")
+model = GPT2LMHeadModel.from_pretrained("gpt2")
+
+prompt = "Once upon a time"
+inputs = tokenizer(prompt, return_tensors="pt")
+
+output_ids = model.generate(
+    inputs.input_ids,
+    attention_mask=inputs.attention_mask,
+    pad_token_id=tokenizer.eos_token_id,
+    max_length=50,
+    num_return_sequences=1
+)
+
+generated_text = tokenizer.decode(output_ids[0], skip_special_tokens=True)
+print(generated_text)
+```
+
+Simplified with pipeline:
+
+```python
+generator = pipeline("text-generation", model="gpt2")
+result = generator("Once upon a time", max_length=50, truncation=True)
+print(result[0]['generated_text'])
+```
+
+### 2.5 T5: The Text-to-Text Universal Model
+
+T5 reframes every NLP task as "text-to-text":
+
+```python
+generator = pipeline("text2text-generation", model="t5-small")
+result = generator("translate English to French: How are you?", max_length=50)
+print(result[0]['generated_text'])
+# 输出: Comment allez-vous?
+```
+
+> 📝 **Summary**: HuggingFace makes loading and using pretrained models extremely easy. But how are these models trained in the first place? Next, we'll turn to pretraining.
+
+---
+
+
+## 3. Pretraining: How LLMs Are Born
+
+Before we can talk about fine-tuning, we need to understand how models come into the world. Pretraining trains a model on **massive amounts of unlabeled text**, teaching it the basic patterns of language.
+
+### 3.1 The Three Major Pretraining Objectives
+
+#### (1) Masked Language Modeling (MLM)
+
+> Representative model: BERT
+
+Randomly mask 15% of the words in a sentence and have the model predict them:
+
+```
+输入: "The capital of France is [MASK]."
+预测: "The capital of France is Paris."
+```
+
+```python
+from transformers import pipeline
+
+fill_mask = pipeline("fill-mask", model="bert-base-uncased")
+result = fill_mask("The capital of France is [MASK].")
+for r in result:
+    print(f"预测: {r['token_str']}, 置信度: {r['score']:.2f}")
+# 预测: paris, 置信度: 0.88
+# 预测: lyon, 置信度: 0.02
+# ...
+```
+
+#### (2) Next Sentence Prediction (NSP)
+
+> Also a pretraining objective used by BERT
+
+Predict whether two sentences appear consecutively:
+
+```
+句子A: "The dog is running."
+句子B: "It is chasing a ball."  → IsNext（是连续的）
+句子B: "The stock market rose."  → NotNext（不是连续的）
+```
+
+#### (3) Next Token Prediction
+
+> Representative models: the GPT family
+
+Given the preceding text, predict the next token:
+
+```
+输入: "The quick brown"
+预测: "fox"
+```
+
+This is the heart of the GPT family — an **autoregressive** language model.
+
+### 3.2 Pretraining BERT from Scratch (Simplified)
+
+Let's use the WikiText dataset and HuggingFace to demonstrate how BERT is pretrained:
+
+```python
+from transformers import (
+    BertConfig, BertForMaskedLM, BertTokenizerFast,
+    DataCollatorForLanguageModeling, TrainingArguments, Trainer
+)
+from datasets import load_dataset
+
+# 1. 加载数据集
+dataset = load_dataset("wikitext", "wikitext-2-raw-v1")
+
+# 2. 创建 Tokenizer
+bert_tokenizer = BertTokenizerFast.from_pretrained("bert-base-uncased")
+
+# 3. 定义模型配置
+config = BertConfig(
+    vocab_size=30522,       # 词汇表大小
+    hidden_size=768,        # 隐藏层维度
+    num_hidden_layers=12,   # Transformer 层数
+    num_attention_heads=12, # 注意力头数
+    intermediate_size=3072, # FFN 中间层维度
+)
+
+# 4. 创建全新的 BERT 模型（随机初始化权重）
+model = BertForMaskedLM(config)
+
+# 5. Tokenize 数据
+def tokenize_function(examples):
+    return bert_tokenizer(
+        examples["text"],
+        truncation=True,
+        padding="max_length",
+        max_length=512
+    )
+
+tokenized_datasets = dataset.map(tokenize_function, batched=True, remove_columns=["text"])
+
+# 6. 设置 MLM 数据收集器（自动遮盖 15% 的 token）
+data_collator = DataCollatorForLanguageModeling(
+    tokenizer=bert_tokenizer,
+    mlm=True,
+    mlm_probability=0.15  # 15% 的 token 被遮盖
+)
+
+# 7. 训练配置
+training_args = TrainingArguments(
+    output_dir="./trained_model",
+    num_train_epochs=10,
+    per_device_train_batch_size=2,
+    learning_rate=5e-5,
+    save_total_limit=2,
+)
+
+# 8. 开始训练
+trainer = Trainer(
+    model=model,
+    args=training_args,
+    data_collator=data_collator,
+    train_dataset=tokenized_datasets["train"],
+    eval_dataset=tokenized_datasets["test"],
+)
+trainer.train()
+```
+
+> 🎨 **Interactive demo**: The animation below shows how BERT's masked language modeling (MLM) pretraining works — randomly masking tokens and letting the model predict them.
+
+<IframeEmbed
+  src="/visualizations/pretraining-mlm.html"
+  minHeight={760}
+  title="Masked Language Modeling"
+/>
+
+### 3.3 Evaluating a Pretrained Model: Perplexity
+
+Perplexity measures how "confused" a model is — **the lower, the better**:
+
+```python
+import math
+
+eval_results = trainer.evaluate()
+perplexity = math.exp(eval_results['eval_loss'])
+print(f"困惑度: {perplexity:.2f}")
+```
+
+> ⚠️ **Note**: Pretraining a high-performing BERT from scratch requires enormous amounts of data and compute. The example above is just a simplified demonstration. The real BERT was trained for days on the entire Wikipedia + BookCorpus to reach its strong performance.
+
+> 📝 **Summary**: Pretraining gives a model general language understanding, but it still can't perform a specific task out of the box. Next, we'll learn how to "specialize" a model through fine-tuning.
+
+---
+
+
+## 4. Full Fine-Tuning: The Most Intuitive Approach
+
+The idea behind full fine-tuning is simple: **take a pretrained model, unfreeze all of its parameters, and keep training it on data for your specific task**.
+
+### 4.1 Writing the Training Loop by Hand in PyTorch
+
+Take sentiment analysis with BERT on the Yelp review dataset as an example:
+
+```python
+import torch
+from torch.optim import AdamW
+from torch.utils.data import DataLoader
+from transformers import AutoModelForSequenceClassification, AutoTokenizer
+from datasets import load_dataset
+from torchmetrics import Accuracy
+
+# 1. 加载数据
+dataset = load_dataset("yelp_review_full")
+# Yelp 有 5 个类别（1-5 星）
+
+# 2. 加载预训练模型和 tokenizer
+tokenizer = AutoTokenizer.from_pretrained("bert-base-cased")
+model = AutoModelForSequenceClassification.from_pretrained(
+    "bert-base-cased",
+    num_labels=5  # 5 分类
+)
+
+# 3. Tokenize 数据
+def tokenize_function(examples):
+    return tokenizer(examples["text"], padding="max_length", truncation=True)
+
+tokenized_datasets = dataset.map(tokenize_function, batched=True)
+
+# 4. 数据预处理
+tokenized_datasets = tokenized_datasets.remove_columns(["text"])
+tokenized_datasets = tokenized_datasets.rename_column("label", "labels")
+tokenized_datasets.set_format("torch")
+
+# 5. DataLoader
+train_dataloader = DataLoader(tokenized_datasets["train"], shuffle=True, batch_size=2)
+eval_dataloader = DataLoader(tokenized_datasets["test"], batch_size=2)
+
+# 6. 优化器和学习率调度
+optimizer = AdamW(model.parameters(), lr=5e-4)
+num_epochs = 10
+num_training_steps = num_epochs * len(train_dataloader)
+
+# 7. 训练循环
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+model.to(device)
+model.train()
+
+for epoch in range(num_epochs):
+    total_loss = 0
+    for batch in train_dataloader:
+        batch = {k: v.to(device) for k, v in batch.items()}
+
+        outputs = model(**batch)        # 前向传播
+        loss = outputs.loss             # 计算 loss
+        loss.backward()                 # 反向传播
+
+        optimizer.step()                # 更新参数
+        optimizer.zero_grad()           # 清零梯度
+
+        total_loss += loss.item()
+
+    avg_loss = total_loss / len(train_dataloader)
+    print(f"Epoch {epoch+1}/{num_epochs}, Loss: {avg_loss:.4f}")
+```
+
+> 💡 **The 5 core steps of a training loop**
+>
+> 1. **Forward pass**: `outputs = model(**batch)` — feed the data into the model
+> 2. **Compute loss**: `loss = outputs.loss` — measure the gap between predictions and true labels
+> 3. **Backward pass**: `loss.backward()` — compute the gradient for every parameter
+> 4. **Parameter update**: `optimizer.step()` — update the weights using the gradients
+> 5. **Zero the gradients**: `optimizer.zero_grad()` — get ready for the next batch
+
+> 🎨 **Interactive demo**: The animation below walks through the 5 core steps of the PyTorch training loop — forward pass, loss computation, backpropagation, parameter update, and gradient zeroing.
+
+<IframeEmbed src="/visualizations/training-loop.html" minHeight={760} title="LLM Training Loop" />
+
+### 4.2 Evaluating the Model
+
+```python
+def evaluate_model(model, eval_dataloader):
+    metric = Accuracy(task="multiclass", num_classes=5).to(device)
+    model.eval()
+
+    with torch.no_grad():
+        for batch in eval_dataloader:
+            batch = {k: v.to(device) for k, v in batch.items()}
+            outputs = model(**batch)
+            predictions = torch.argmax(outputs.logits, dim=-1)
+            metric(predictions, batch["labels"])
+
+    accuracy = metric.compute()
+    print(f"准确率: {accuracy.item():.4f}")
+```
+
+### 4.3 Fine-Tuning a Chat Model with SFTTrainer
+
+HuggingFace's `trl` library provides a higher-level `SFTTrainer` (Supervised Fine-Tuning Trainer), which is especially well suited to fine-tuning chat models:
+
+```python
+from trl import SFTConfig, SFTTrainer, DataCollatorForCompletionOnlyLM
+from transformers import AutoModelForCausalLM, AutoTokenizer
+from datasets import load_dataset
+
+# 1. 加载对话数据集
+dataset = load_dataset("timdettmers/openassistant-guanaco", split="train")
+# 数据格式: "### Human: ...\n### Assistant: ..."
+
+# 2. 加载生成式模型
+model = AutoModelForCausalLM.from_pretrained("facebook/opt-350m")
+tokenizer = AutoTokenizer.from_pretrained("facebook/opt-350m")
+
+# 3. 定义指令和回复模板
+instruction_template = "### Human:"
+response_template = "### Assistant:"
+
+# 4. 创建数据收集器（只在 Assistant 回复部分计算 loss）
+collator = DataCollatorForCompletionOnlyLM(
+    instruction_template=instruction_template,
+    response_template=response_template,
+    tokenizer=tokenizer,
+    mlm=False
+)
+
+# 5. 训练配置
+training_args = SFTConfig(
+    output_dir="/tmp",
+    num_train_epochs=10,
+    per_device_train_batch_size=2,
+    max_seq_length=1024,
+    fp16=True,  # 混合精度训练
+)
+
+# 6. 创建 Trainer 并训练
+trainer = SFTTrainer(
+    model,
+    args=training_args,
+    train_dataset=dataset,
+    dataset_text_field="text",
+    data_collator=collator,
+)
+trainer.train()
+```
+
+> 📝 **Summary**: Full fine-tuning works, but it requires training every parameter — which is far too expensive for large models. Next, let's compare how different fine-tuning strategies perform.
+
+---
+
+## 5. Fine-Tuning Strategy Comparison: Full Fine-Tuning vs. Last-Layer-Only
+
+In this section, we run a very intuitive experiment: **compare the performance of three fine-tuning strategies under exactly identical conditions**.
+
+### 5.1 Experiment Setup
+
+```
+预训练数据: AG News（新闻分类，4类）
+微调数据: IMDB（电影评论情感，2类）
+模型架构: 基于 PyTorch TransformerEncoder 的分类器
+词向量: GloVe-6B-100d（预训练词向量）
+```
+
+### 5.2 Model Architecture
+
+```python
+class Net(nn.Module):
+    """基于 TransformerEncoder 的文本分类器"""
+
+    def __init__(self, num_class, vocab_size, freeze=True,
+                 nhead=2, dim_feedforward=128, num_layers=2,
+                 dropout=0.1):
+        super().__init__()
+
+        # 使用 GloVe 预训练词向量
+        self.emb = nn.Embedding.from_pretrained(
+            glove_embedding.vectors, freeze=freeze
+        )
+        embedding_dim = self.emb.embedding_dim  # 100
+
+        # 位置编码
+        self.pos_encoder = PositionalEncoding(
+            d_model=embedding_dim, dropout=dropout
+        )
+
+        # Transformer 编码器
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=embedding_dim,
+            nhead=nhead,
+            dim_feedforward=dim_feedforward,
+            dropout=dropout,
+        )
+        self.transformer_encoder = nn.TransformerEncoder(
+            encoder_layer, num_layers=num_layers
+        )
+
+        # 分类头
+        self.classifier = nn.Linear(embedding_dim, num_class)
+
+    def forward(self, x):
+        x = self.emb(x) * math.sqrt(self.d_model)
+        x = self.pos_encoder(x)
+        x = self.transformer_encoder(x)
+        x = x.mean(dim=1)  # 平均池化
+        x = self.classifier(x)
+        return x
+```
+
+#### Positional Encoding
+
+Transformers, unlike RNNs, are not inherently order-aware. Positional encoding adds position information to each token:
+
+```python
+class PositionalEncoding(nn.Module):
+    def __init__(self, d_model, vocab_size=5000, dropout=0.1):
+        super().__init__()
+        self.dropout = nn.Dropout(p=dropout)
+
+        pe = torch.zeros(vocab_size, d_model)
+        position = torch.arange(0, vocab_size, dtype=torch.float).unsqueeze(1)
+        div_term = torch.exp(
+            torch.arange(0, d_model, 2).float() * (-math.log(10000.0) / d_model)
+        )
+        pe[:, 0::2] = torch.sin(position * div_term)  # 偶数位用 sin
+        pe[:, 1::2] = torch.cos(position * div_term)  # 奇数位用 cos
+        pe = pe.unsqueeze(0)
+        self.register_buffer("pe", pe)
+
+    def forward(self, x):
+        x = x + self.pe[:, :x.size(1), :]
+        return self.dropout(x)
+```
+
+### 5.3 Experimental Results for the Three Strategies
+
+#### Strategy 1: Train from Scratch Directly on IMDB
+
+```python
+model = Net(num_class=2, vocab_size=vocab_size).to(device)
+# 训练 100 epochs...
+# 结果: ~83% 准确率
+```
+
+#### Strategy 2: Pretrain on AG News, Then Fully Fine-Tune on IMDB
+
+```python
+# 1. 加载 AG News 上预训练好的模型
+model_fine1 = Net(vocab_size=vocab_size, num_class=4).to(device)
+model_fine1.load_state_dict(pretrained_ag_news_weights)
+
+# 2. 替换最后一层（4类 → 2类），但不冻结其他层
+model_fine1.classifier = nn.Linear(in_features, 2)
+
+# 3. 所有参数都参与训练
+for name, param in model_fine1.named_parameters():
+    print(f"{name} requires_grad: {param.requires_grad}")
+    # 全部是 True！
+
+# 训练 100 epochs...
+# 结果: ~86% 准确率 ✨
+```
+
+#### Strategy 3: Pretrain on AG News, Then Fine-Tune Only the Last Layer
+
+```python
+# 1. 加载预训练模型
+model_fine2 = Net(vocab_size=vocab_size, num_class=4).to(device)
+model_fine2.load_state_dict(pretrained_ag_news_weights)
+
+# 2. 冻结所有层
+for param in model_fine2.parameters():
+    param.requires_grad = False
+
+# 3. 替换最后一层（新层默认 requires_grad=True）
+model_fine2.classifier = nn.Linear(dim, 2)
+
+# 训练 100 epochs...
+# 结果: ~64% 准确率 ❌
+```
+
+### 5.4 Comparison of Results
+
+| Strategy                                           | IMDB Accuracy | Trainable Parameters | Training Speed |
+| -------------------------------------------------- | ------------- | -------------------- | -------------- |
+| Train from scratch                                 | ~83%          | All                  | Slow           |
+| Full fine-tuning (pretrained → all layers)         | **~86%** ✨   | All                  | Slow           |
+| Fine-tune only the last layer                      | ~64%          | Classifier head only | Fast           |
+
+> 🔑 **Key Finding**
+>
+> - Full fine-tuning improves over training from scratch by **3%**—pretraining genuinely adds value
+> - Fine-tuning only the last layer is fast but suffers a severe performance drop (**-22%**)
+> - This shows that **intermediate layers also need to adapt to the new task**, but full fine-tuning is too expensive
+>
+> This is exactly the motivation behind methods such as **Adapter** and **LoRA**—**letting intermediate layers adapt to new tasks without modifying all parameters**.
+
+### 5.5 Advanced: Selectively Unfreezing Specific Layers
+
+```python
+# 只解冻 Transformer 中的 linear2 层和分类头
+for param in model.parameters():
+    param.requires_grad = False
+
+# 解冻特定层
+for i in range(2):  # 假设有 2 层 Transformer
+    for param in model.transformer_encoder.layers[i].linear2.parameters():
+        param.requires_grad = True
+
+# 替换分类头
+model.classifier = nn.Linear(100, 2)
+```
+
+This kind of "selective unfreezing" is the precursor to the ideas behind Adapter and LoRA.
+
+---
+
+
+## 6. Adapter: Lightweight Modular Adaptation
+
+Now that full fine-tuning is too expensive and last-layer-only fine-tuning is not enough, is there a **compromise**?
+
+**Adapter**'s core idea: **insert a small trainable module into each layer of the pretrained model, freeze the original parameters, and train only the newly added Adapter modules.**
+
+### 6.1 Adapter Architecture
+
+Adapters use a **bottleneck structure**:
+
+```
+原始层输出 (d维)
+     ↓
+  ┌──────────┐
+  │ 降维 (d→m) │  ← 全连接层，m << d
+  │  ReLU      │  ← 非线性激活
+  │ 升维 (m→d) │  ← 全连接层
+  └──────────┘
+     ↓
+  + 残差连接（原始输出 + Adapter输出）
+     ↓
+  最终输出 (d维)
+```
+
+> 💡 **Why a bottleneck structure?**
+>
+> Suppose the hidden dimension is `d=768` and the Adapter's intermediate dimension is `m=64`:
+>
+> - Down-projection parameters: 768 × 64 = 49,152
+> - Up-projection parameters: 64 × 768 = 49,152
+> - Adapter total parameters: ~100K
+> - Original layer parameters: several million
+>
+> Adapter adds only **about 2%** extra parameters!
+
+### 6.2 PyTorch Implementation
+
+```python
+class FeatureAdapter(nn.Module):
+    """适配器模块 - 瓶颈结构 + 残差连接"""
+
+    def __init__(self, input_dim, bottleneck_dim):
+        super().__init__()
+        self.adapter = nn.Sequential(
+            nn.Linear(input_dim, bottleneck_dim),   # 降维
+            nn.ReLU(),                               # 激活
+            nn.Linear(bottleneck_dim, input_dim)     # 升维
+        )
+
+    def forward(self, x):
+        return x + self.adapter(x)  # 残差连接！
+```
+
+> 🔑 **The residual connection is crucial**
+>
+> `return x + self.adapter(x)` means that if the Adapter learns a zero mapping, the output equals the input—**the pretrained features are not damaged**. This guarantees that Adapter training is "safe".
+
+> 🎨 **Interactive demo**: The animation below shows Adapter's bottleneck architecture and data flow, including down-projection, activation, up-projection, and the residual connection.
+
+<IframeEmbed
+  src="/visualizations/adapter-architecture.html"
+  minHeight={760}
+  title="Adapter Architecture"
+/>
+
+### 6.3 Injecting Adapter into the Model
+
+```python
+class Adapted(nn.Module):
+    """将 Adapter 注入到现有模型中"""
+
+    def __init__(self, base_model, adapter_dim=64):
+        super().__init__()
+        self.base_model = base_model
+
+        # 冻结所有原始参数
+        for param in self.base_model.parameters():
+            param.requires_grad = False
+
+        # 为每一层 Transformer 添加 Adapter
+        d_model = base_model.emb.embedding_dim
+        self.adapters = nn.ModuleList([
+            FeatureAdapter(d_model, adapter_dim)
+            for _ in range(len(base_model.transformer_encoder.layers))
+        ])
+
+        # 新的分类头
+        self.classifier = nn.Linear(d_model, num_classes)
+
+    def forward(self, x):
+        x = self.base_model.emb(x)
+        x = self.base_model.pos_encoder(x)
+
+        for i, layer in enumerate(self.base_model.transformer_encoder.layers):
+            x = layer(x)
+            x = self.adapters[i](x)  # 在每层后面插入 Adapter
+
+        x = x.mean(dim=1)
+        x = self.classifier(x)
+        return x
+```
+
+### 6.4 Experimental Results
+
+On the same IMDB sentiment analysis task:
+
+| Method            | Accuracy    | Trainable Parameter Ratio |
+| ----------------- | ----------- | ------------------------- |
+| Full fine-tuning  | ~86%        | 100%                      |
+| Last layer only   | ~64%        | ~1%                       |
+| **Adapter**       | **~86%** ✨ | **~2-3%**                 |
+
+> 🎯 Adapter matches the performance of full fine-tuning with **about 3% of the parameters**! That is the power of parameter-efficient fine-tuning.
+
+### 6.5 Intuitive Understanding of Adapter
+
+Think of Adapter as putting a pair of "tinted glasses" on the pretrained model:
+
+- **Pretrained model** (frozen) = your brain, with general knowledge
+- **Adapter** (trainable) = tinted glasses, letting you view problems from a different perspective
+- **Residual connection** = you can take the glasses off at any time and return to your original perspective
+
+---
+
+
+## 7. LoRA: The Magic of Low-Rank Matrices
+
+LoRA (Low-Rank Adaptation) is currently the most popular parameter-efficient fine-tuning method. Its core insight:
+
+> **The weight change ΔW during fine-tuning is low-rank**—that is, although the weight matrix is large, the information actually changed by fine-tuning can be represented as the product of two small matrices.
+
+### 7.1 Mathematical Principle
+
+For a pretrained linear layer $W_0 \in \mathbb{R}^{d \times d}$, LoRA rewrites the fine-tuning process as:
+
+$$h = W_0 x + \alpha \cdot \Delta W \cdot x = W_0 x + \alpha \cdot (B \cdot A) \cdot x$$
+
+where:
+
+- $W_0$ — original pretrained weights (**frozen**)
+- $A \in \mathbb{R}^{r \times d}$ — down-projection matrix (**trainable**)
+- $B \in \mathbb{R}^{d \times r}$ — up-projection matrix (**trainable**)
+- $r$ — rank, much smaller than $d$
+- $\alpha$ — scaling factor
+
+**Parameter savings:**
+
+- Original weights: $d \times d$ parameters
+- LoRA: $d \times r + r \times d = 2dr$ parameters
+- When $d=768, r=8$: original 589,824 → LoRA 12,288 (**97.9% savings**!)
+
+### 7.2 Implementing LoRA from Scratch in PyTorch
+
+```python
+class LoRALayer(nn.Module):
+    """LoRA 低秩适配层"""
+
+    def __init__(self, in_features, out_features, rank=4, alpha=1.0):
+        super().__init__()
+        self.rank = rank
+        self.alpha = alpha
+
+        # A 矩阵：用高斯分布初始化
+        self.A = nn.Parameter(torch.randn(rank, in_features))
+        # B 矩阵：初始化为零！
+        self.B = nn.Parameter(torch.zeros(out_features, rank))
+
+    def forward(self, x):
+        # ΔW·x = B·A·x
+        # 先算 A·x（降维），再算 B·(A·x)（升维）
+        return self.alpha * (x @ self.A.T @ self.B.T)
+```
+
+> 💡 **Why initialize B to zero?**
+>
+> `B = 0` means that at the start of training `ΔW = B·A = 0`, so LoRA's initial output is zero.
+> This makes the model equivalent to the original pretrained model from the very beginning—**training starts from a known good starting point**.
+
+### 7.3 Injecting LoRA into Linear Layers
+
+```python
+class LinearWithLoRA(nn.Module):
+    """带有 LoRA 的线性层"""
+
+    def __init__(self, original_linear, rank=4, alpha=1.0):
+        super().__init__()
+        self.original_linear = original_linear  # 冻结的原始层
+        self.lora = LoRALayer(
+            original_linear.in_features,
+            original_linear.out_features,
+            rank=rank,
+            alpha=alpha
+        )
+
+    def forward(self, x):
+        # 原始输出 + LoRA 修正
+        return self.original_linear(x) + self.lora(x)
+```
+
+> 🎨 **Interactive demo**: The visualization below illustrates the mathematics of LoRA's low-rank decomposition—see how the large matrix ΔW is decomposed into two small matrices B·A.
+
+<IframeEmbed
+  src="/visualizations/lora-math.html"
+  minHeight={760}
+  title="LoRA Low-Rank Decomposition"
+/>
+
+### 7.4 Complete Experiment: AG News Pretraining → LoRA Fine-Tuning on IMDB
+
+```python
+# 1. 加载在 AG News 上预训练的模型
+pretrained_model = TextClassifier(...)
+pretrained_model.load_state_dict(ag_news_weights)
+
+# 2. 冻结所有参数
+for param in pretrained_model.parameters():
+    param.requires_grad = False
+
+# 3. 替换分类头
+pretrained_model.output_layer = nn.Linear(embed_dim, 2)
+
+# 4. 给线性层注入 LoRA
+for layer in pretrained_model.transformer_encoder.layers:
+    # 替换 self-attention 中的线性层
+    layer.self_attn.out_proj = LinearWithLoRA(
+        layer.self_attn.out_proj, rank=8
+    )
+    # 替换 FFN 中的线性层
+    layer.linear1 = LinearWithLoRA(layer.linear1, rank=8)
+    layer.linear2 = LinearWithLoRA(layer.linear2, rank=8)
+
+# 5. 检查可训练参数
+trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+total_params = sum(p.numel() for p in model.parameters())
+print(f"可训练参数: {trainable_params:,} / {total_params:,}")
+print(f"占比: {100 * trainable_params / total_params:.2f}%")
+# 输出类似: 可训练参数: 12,288 / 5,000,000 (约 0.25%)
+```
+
+### 7.5 Choosing the Rank
+
+`rank` is LoRA's most important hyperparameter. It determines the balance between adaptation capacity and parameter count:
+
+| Rank (r) | Parameters (d=768) | Adaptation Capacity | Use Case                      |
+| -------- | ------------------ | ------------------- | ----------------------------- |
+| 1        | 1,536              | Lowest              | Very simple tasks             |
+| 4        | 6,144              | Low                 | Simple tasks, avoid overfitting |
+| **8**    | **12,288**         | **Moderate**        | **General recommended value** |
+| 16       | 24,576             | Relatively high     | Complex tasks                 |
+| 64       | 98,304             | High                | Close to full fine-tuning     |
+
+### 7.6 Experimental Results
+
+On the AG News → IMDB transfer learning experiment:
+
+```
+基线（无 LoRA 的预训练模型）: 73.62% 准确率
+加入 LoRA 微调后:              76.40% 准确率（+2.78%）
+```
+
+> 🔑 **Three Major Advantages of LoRA**
+>
+> 1. **Parameter-efficient**: train only ~0.25% of the parameters
+> 2. **No inference latency**: after training, LoRA weights can be merged into the original weights: $W_{final} = W_0 + \alpha \cdot B \cdot A$
+> 3. **Modular**: LoRAs for different tasks can be swapped like "plug-ins"
+
+---
+
+
+## 8. QLoRA: Extreme Efficiency with Quantization + LoRA
+
+QLoRA goes one step further than LoRA: **first quantize the model to 4-bit, then apply LoRA on the quantized model**.
+
+### 8.1 What Is Quantization?
+
+```
+FP32 (32-bit):  3.141592653589793  → 32 bit/参数
+FP16 (16-bit):  3.14159             → 16 bit/参数
+INT8 (8-bit):   3                   → 8 bit/参数
+NF4 (4-bit):    ≈3                  → 4 bit/参数 ← QLoRA 使用这个
+
+7B 参数模型的显存占用:
+FP32: ~28 GB
+FP16: ~14 GB
+INT8: ~7 GB
+NF4:  ~3.5 GB ← QLoRA!
+```
+
+> 💡 **NF4 (NormalFloat4)**
+>
+> QLoRA uses a special 4-bit data type called NF4. It is based on the assumption that pretrained model weights approximately follow a **normal distribution**. NF4 assigns the 16 quantization levels of 4-bit according to the quantiles of the normal distribution, minimizing quantization error.
+
+### 8.2 Implementing QLoRA with HuggingFace
+
+```python
+from transformers import (
+    AutoModelForSequenceClassification,
+    AutoTokenizer,
+    BitsAndBytesConfig,
+    TrainingArguments,
+    Trainer
+)
+from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+
+# 1. 配置 4-bit 量化
+bnb_config = BitsAndBytesConfig(
+    load_in_4bit=True,                # 加载为 4-bit
+    bnb_4bit_quant_type="nf4",        # 使用 NF4 量化
+    bnb_4bit_use_double_quant=True,   # 双重量化（进一步压缩）
+    bnb_4bit_compute_dtype=torch.float16  # 计算时用 FP16
+)
+
+# 2. 加载量化模型
+model = AutoModelForSequenceClassification.from_pretrained(
+    "distilbert-base-uncased",
+    num_labels=2,
+    quantization_config=bnb_config
+)
+
+# 3. 准备模型用于 k-bit 训练
+model = prepare_model_for_kbit_training(model)
+
+# 4. 配置 LoRA
+lora_config = LoraConfig(
+    r=8,                              # LoRA 秩
+    lora_alpha=32,                    # LoRA 缩放因子
+    target_modules=["q_lin", "v_lin"], # 在 Q 和 V 矩阵上应用 LoRA
+    lora_dropout=0.05,
+    bias="none",
+    task_type="SEQ_CLS"
+)
+
+# 5. 应用 LoRA
+model = get_peft_model(model, lora_config)
+model.print_trainable_parameters()
+# 输出: trainable params: 888,578 || all params: 67,544,834 || trainable%: 1.3154%
+```
+
+> 🤯 **Only 1.2% of the parameters are trainable!**
+
+> 🎨 **Interactive demo**: The visualization below shows QLoRA's quantization process—how precision compression from FP32 to NF4 works.
+
+<IframeEmbed
+  src="/visualizations/qlora-quantization.html"
+  minHeight={760}
+  title="QLoRA Quantization Pipeline"
+/>
+
+### 8.3 Training and Evaluation
+
+```python
+tokenizer = AutoTokenizer.from_pretrained("distilbert-base-uncased")
+dataset = load_dataset("imdb")
+
+def tokenize_function(examples):
+    return tokenizer(examples["text"], padding="max_length", truncation=True, max_length=512)
+
+tokenized_dataset = dataset.map(tokenize_function, batched=True)
+
+training_args = TrainingArguments(
+    output_dir="./results",
+    num_train_epochs=3,
+    per_device_train_batch_size=8,
+    learning_rate=2e-4,
+    fp16=True,
+    logging_steps=100,
+)
+
+trainer = Trainer(
+    model=model,
+    args=training_args,
+    train_dataset=tokenized_dataset["train"],
+    eval_dataset=tokenized_dataset["test"],
+)
+
+trainer.train()
+```
+
+### 8.4 QLoRA Experimental Results
+
+| Metric              | Value                                  |
+| ------------------- | -------------------------------------- |
+| Trainable parameters | 888,578 (1.2%)                        |
+| Total model parameters | 67,544,834                          |
+| Test accuracy       | **84.3%**                              |
+| Memory usage        | approximately **1/8** of full FP32 fine-tuning |
+
+### 8.5 QLoRA's Three Technical Innovations
+
+1. **NF4 quantization**: 4-bit quantization based on a normal distribution assumption, with minimal information loss
+2. **Double Quantization**: also quantize the quantization constants themselves to further reduce memory
+3. **Paged Optimizers**: use CPU memory to handle GPU memory overflow
+
+---
+
+## 9. Global Comparison: Which Method Should You Choose?
+
+Now let's compare all the methods side by side.
+
+### 9.1 Summary Comparison Table
+
+| Method          | Trainable Params | Memory Needs        | Performance       | Inference Speed            | Implementation Complexity |
+| --------------- | ---------------- | ------------------- | ----------------- | -------------------------- | ------------------------- |
+| Full fine-tuning | 100%            | ⬆️⬆️⬆️ Highest       | ⬆️ Best           | Normal                     | Simple                    |
+| Last layer only | ~1%              | ⬇️ Lowest           | ⬇️ Worst          | Normal                     | Simple                    |
+| **Adapter**     | ~2-5%            | ⬇️ Low              | ⬆️ Close to full  | Slightly slower (extra layers) | Medium                |
+| **LoRA**        | ~0.1-1%          | ⬇️ Low              | ⬆️ Close to full  | **No extra overhead**      | Medium                    |
+| **QLoRA**       | ~1%              | ⬇️⬇️ Extremely low  | ⬆️ Close to full  | Slightly slower (dequantization) | Moderately complex  |
+
+### 9.2 Visualizing the Architectures
+
+#### Full Fine-Tuning
+
+```
+Input → [Embedding] → [Transformer Layer 1] → [Transformer Layer 2] → ... → [Classification Head] → Output
+         trainable ↑     trainable ↑           trainable ↑                 trainable ↑
+```
+
+**Every layer participates in training, so the parameter update volume is the largest.**
+
+#### Adapter
+
+```
+Input → [Embedding❄️] → [Transformer Layer 1❄️] → [Adapter🔥] → [Transformer Layer 2❄️] → [Adapter🔥] → [Classification Head🔥]
+                                                  ↑ new small module                    ↑ new small module
+```
+
+**The original layers are frozen ❄️; only the Adapter modules 🔥 are trainable. An Adapter uses a bottleneck structure: d→m→d (with m much smaller than d).**
+
+#### LoRA
+
+```
+                    ┌───────────┐
+Input → [Original W₀❄️]──→ W₀·x ──┐
+  │                              ├──→ Output = W₀·x + α·B·A·x
+  └→ [Matrix A🔥] → [Matrix B🔥] ──→ α·B·A·x ─┘
+      (d→r)       (r→d)
+```
+
+**The original weights stay frozen ❄️, while LoRA captures incremental changes through the low-rank matrices A·B. The two can be merged at inference time!**
+
+> 🎨 **Interactive Demo**: The visualization below shows how full fine-tuning, Adapter, and LoRA differ architecturally. Click through the methods to compare them.
+
+<IframeEmbed
+  src="/visualizations/peft-overview.html"
+  minHeight={720}
+  title="PEFT Method Comparison"
+/>
+
+### 9.3 Decision Guide
+
+```
+Do you have enough GPU?
+├── Yes → Is your dataset large?
+│   ├── Yes → Full fine-tuning (best performance)
+│   └── No → LoRA (avoid overfitting)
+│
+└── No → Does the model fit in GPU memory?
+    ├── Yes → LoRA
+    └── No → QLoRA (4-bit quantization, then LoRA)
+```
+
+### 9.4 Code Cheat Sheet
+
+**Full fine-tuning**:
+
+```python
+model = AutoModelForSequenceClassification.from_pretrained("bert-base-cased", num_labels=2)
+# All parameters are trainable by default
+```
+
+**Freeze everything + fine-tune only the last layer**:
+
+```python
+for param in model.parameters():
+    param.requires_grad = False
+model.classifier = nn.Linear(768, 2)  # The new layer is trainable
+```
+
+**LoRA (with the PEFT library)**:
+
+```python
+from peft import LoraConfig, get_peft_model
+lora_config = LoraConfig(r=8, lora_alpha=32, target_modules=["query", "value"])
+model = get_peft_model(model, lora_config)
+```
+
+**QLoRA (with BitsAndBytes + PEFT)**:
+
+```python
+bnb_config = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4")
+model = AutoModel.from_pretrained("model_name", quantization_config=bnb_config)
+model = prepare_model_for_kbit_training(model)
+model = get_peft_model(model, lora_config)
+```
+
+---
+
+
+## 10. Summary and Practical Recommendations
+
+### 10.1 Key Takeaways
+
+1. **Pretraining** gives a model general-purpose language understanding (MLM, NSP, Next Token)
+2. **Full fine-tuning** delivers the best performance at the highest cost
+3. **Fine-tuning only the last layer** is fast but underperforms, since the middle layers cannot adapt to the new task
+4. **Adapter** inserts lightweight modules into each layer, reaching full fine-tuning quality with ~3% of the parameters
+5. **LoRA** captures weight changes with low-rank matrices using ~0.5% of the parameters, with no extra inference overhead
+6. **QLoRA** = 4-bit quantization + LoRA, giving an extremely low memory footprint and making it viable on consumer GPUs
+
+### 10.2 Practical Recommendations
+
+| Scenario                              | Recommended Method            | Why                                                   |
+| ------------------------------------- | ----------------------------- | ----------------------------------------------------- |
+| Learning and experimentation          | LoRA                          | Simple, efficient, and widely supported               |
+| Consumer GPU (8-16GB)                 | QLoRA                         | Lowest memory footprint                               |
+| Production environment requiring maximum performance | Full fine-tuning | Highest performance ceiling              |
+| Multi-task support needed             | LoRA                          | One set of LoRA weights per task, cheap to swap in    |
+| Inference speed is critical           | LoRA (merged weights)         | No extra computation once merged                      |
+
+### 10.3 Suggested Learning Path
+
+```
+Step 1: Learn to run inference with the HuggingFace pipeline
+        ↓
+Step 2: Understand pretraining concepts (MLM, NSP)
+        ↓
+Step 3: Write a PyTorch training loop by hand, and understand full fine-tuning
+        ↓
+Step 4: Study the math behind LoRA and implement it in code
+        ↓
+Step 5: Practice LoRA/QLoRA with the PEFT library
+        ↓
+Step 6: Apply it to your own project!
+```
+
+### 10.4 FAQ
+
+**Q: Can LoRA and Adapter be used together?**
+A: Technically yes, but it is usually unnecessary. LoRA is currently the more mainstream choice.
+
+**Q: What rank should I use for LoRA?**
+A: 4-16 is generally sufficient. For complex tasks, you can try 32-64. Start with 8 and tune based on validation results.
+
+**Q: Does QLoRA lose a lot of accuracy to quantization?**
+A: NF4 quantization incurs very little accuracy loss (typically \< 0.5%), making it nearly on par with full-precision LoRA.
+
+**Q: When should I use full fine-tuning instead of PEFT?**
+A: When you have abundant compute, large-scale labeled data, and want the best possible performance.
+
+---
+
+> 📚 **Further Reading**
+>
+> - [LoRA: Low-Rank Adaptation of Large Language Models (Hu et al., 2021)](https://arxiv.org/abs/2106.09685)
+> - [QLoRA: Efficient Finetuning of Quantized LLMs (Dettmers et al., 2023)](https://arxiv.org/abs/2305.14314)
+> - [Parameter-Efficient Transfer Learning (Houlsby et al., 2019)](https://arxiv.org/abs/1902.00751)
+> - [HuggingFace PEFT Library Documentation](https://huggingface.co/docs/peft)
+> - [PyTorch Transformer Tutorial](https://pytorch.org/tutorials/beginner/transformer_tutorial.html)
+
+---
+
+_This article was compiled and expanded from IBM Skills Network course material, and includes original code implementations and comparative analysis._
+
+_If you found this article helpful, feel free to leave a comment, join the discussion, or share it with others who are learning AI!_

@@ -1,0 +1,565 @@
+---
+title: >-
+  Building a Movie Recommendation System: Collaborative Filtering from Theory to
+  Practice
+date: '2025-04-28'
+tags:
+  - Machine Learning
+  - Recommender Systems
+  - Collaborative Filtering
+  - TensorFlow
+  - MovieLens Dataset
+draft: false
+summary: >-
+  This article presents a complete implementation of a collaborative
+  filtering–based movie recommendation system, using TensorFlow on the MovieLens
+  dataset to cover the full workflow from theoretical derivation to engineering
+  practice. It applies matrix factorization to learn user preferences and movie
+  features, implements a regularized cost function with gradient descent
+  optimization, and ultimately generates personalized Top-10 recommendation
+  lists. Experiments show that the model accurately predicts user ratings and
+  recommends highly rated movies, offering a complete hands-on example for those
+  getting started with recommendation systems.
+authors:
+  - allen
+sourceHash: baf2cb813edef993
+---
+Welcome to this machine learning journey into collaborative filtering! In this blog post, we'll build a movie recommendation system together and explore how to use user ratings to predict movies they might like. By breaking things down step by step from theory to code, you'll learn how to implement a collaborative filtering algorithm and understand how it works through code and visualizations. Whether you're new to machine learning or already have some background, this article will give you clear, practical guidance. Let's get started!
+
+
+## Table of Contents
+
+- [1 - Introduction to Recommender Systems](#1)
+- [2 - Collaborative Filtering Basics](#2)
+- [3 - The MovieLens Dataset](#3)
+- [4 - Implementing Collaborative Filtering](#4)
+  - [4.1 Cost Function](#4.1)
+    - [Exercise 1: Implement the Cost Function](#ex01)
+- [5 - Training the Movie Recommendation Model](#5)
+- [6 - Generating Recommendations](#6)
+- [7 - Summary](#7)
+
+---
+
+<a name="1"></a>
+
+
+## 1 - Introduction to Recommender Systems
+
+Recommendation systems are at the heart of modern internet services. They analyze user behavior and preferences to predict content users may be interested in. For example:
+
+- **Netflix**: recommends movies or shows based on your viewing history.
+- **Amazon**: recommends products based on your purchase history.
+- **Spotify**: recommends music based on your listening habits.
+
+There are several main types of recommender systems:
+
+- **Content-based filtering**: recommends items based on item features (such as genre or director) and the user's historical preferences.
+- **Collaborative filtering**: recommends based on similarities between users or between items.
+- **Hybrid systems**: combine both approaches to improve recommendation quality.
+
+In this article, we'll focus on **collaborative filtering**, specifically using matrix factorization to learn latent features of users and movies from rating data.
+
+---
+
+<a name="2"></a>
+
+
+## 2 - Collaborative Filtering Basics
+
+The core idea of collaborative filtering is simple: if two users rate certain movies similarly, they are likely to have similar preferences for other movies as well. Likewise, if two movies are liked by similar groups of users, they may share certain characteristics.
+
+### Matrix Factorization Approach
+
+We'll use **matrix factorization** to implement collaborative filtering. Suppose we have a rating matrix in which:
+
+- Rows represent movies (such as *The Lord of the Rings*).
+- Columns represent users (such as you or your friends).
+- Each cell is a user's rating for a movie (0.5 to 5, with 0 meaning unrated).
+
+This matrix is usually sparse because users have rated only a small number of movies. Our goal is to "fill in" these blanks and predict how users would rate movies they haven't rated.
+
+To do this, we will:
+
+- Learn a feature vector $ \mathbf{x}^{(i)} $ for each movie, representing latent features (such as "fantasy level" or "action elements").
+- Learn a parameter vector $ \mathbf{w}^{(j)} $ and bias $ b^{(j)} $ for each user, representing the user's preferences.
+- Predict user $ j $'s rating for movie $ i $ as:
+  $$ \hat{y}(i,j) = \mathbf{w}^{(j)} \cdot \mathbf{x}^{(i)} + b^{(j)} $$
+
+### Notation
+
+Here are the key symbols used in this article:
+
+| Symbol               | Description                                      | Python Variable |
+| -------------------- | ------------------------------------------------ | --------------- |
+| $ r(i,j) $           | 1 if user $ j $ rated movie $ i $, otherwise 0   | `R[i,j]`        |
+| $ y(i,j) $           | User $ j $'s rating for movie $ i $ (if rated)   | `Y[i,j]`        |
+| $ \mathbf{w}^{(j)} $ | Parameter vector for user $ j $                  | `W[j,:]`        |
+| $ b^{(j)} $          | Bias for user $ j $                              | `b[0,j]`        |
+| $ \mathbf{x}^{(i)} $ | Feature vector for movie $ i $                   | `X[i,:]`        |
+| $ n_u $              | Number of users                                  | `num_users`     |
+| $ n_m $              | Number of movies                                 | `num_movies`    |
+| $ n $                | Number of features                               | `num_features`  |
+| $ \mathbf{X} $       | Movie feature matrix                             | `X`             |
+| $ \mathbf{W} $       | User parameter matrix                            | `W`             |
+| $ \mathbf{b} $       | User bias vector                                 | `b`             |
+| $ \mathbf{R} $       | Rating indicator matrix                          | `R`             |
+
+---
+
+<a name="3"></a>
+
+
+## 3 - The MovieLens Dataset
+
+We'll use the [MovieLens small dataset](https://grouplens.org/datasets/movielens/latest/), a benchmark dataset widely used in recommender systems research. It contains:
+
+- **443 users**.
+- **4,778 movies**.
+- More than **100,000 ratings**, ranging from 0.5 to 5 in increments of 0.5.
+
+### Data Structure
+
+The dataset consists of two main files:
+
+- **ratings.csv**: contains `userId`, `movieId`, `rating`, and `timestamp`.
+- **movies.csv**: contains `movieId` and `title`.
+
+We'll mainly use the rating data to construct the following matrices:
+
+- **Y**: the rating matrix, where $ Y[i,j] $ is user $ j $'s rating for movie $ i $, with 0 for unrated entries.
+- **R**: the indicator matrix, where $ R[i,j] = 1 $ means user $ j $ rated movie $ i $, and 0 otherwise.
+
+### Loading the Data
+
+The following code shows how to load and preprocess the data with `pandas`:
+
+```python
+import pandas as pd
+import numpy as np
+
+# 加载评分数据
+ratings = pd.read_csv('path/to/ratings.csv')
+
+# 转换为用户-电影矩阵
+df = pd.pivot_table(ratings, index='movieId', columns='userId', values='rating')
+
+# 创建 Y 和 R 矩阵
+Y = df.fillna(0).values  # 评分矩阵，未评分处为 0
+R = df.notna().astype(int).values  # 指示矩阵，1 表示已评分
+```
+
+### Data Exploration
+
+Let's check the data shape and some summary statistics:
+
+```python
+print("Y shape:", Y.shape)  # (4778, 443)
+print("R shape:", R.shape)  # (4778, 443)
+print("Average rating for movie 1:", np.mean(Y[0, R[0, :].astype(bool)]), "/ 5")
+```
+
+**Example output:**
+
+```
+Y shape: (4778, 443)
+R shape: (4778, 443)
+Average rating for movie 1: 3.4 / 5
+```
+
+This shows that we have 4,778 movies and 443 users. The rating matrix is very sparse because users have rated only a small number of movies.
+
+---
+
+<a name="4"></a>
+
+
+## 4 - Implementing Collaborative Filtering
+
+The goal of collaborative filtering is to learn movie feature vectors $ \mathbf{x}^{(i)} $, user parameter vectors $ \mathbf{w}^{(j)} $, and biases $ b^{(j)} $ so that predicted ratings are as close as possible to actual ratings.
+
+<a name="4.1"></a>
+
+### 4.1 Cost Function
+
+The cost function measures the difference between predicted and actual ratings. It consists of:
+
+- **Error term**: the sum of squared prediction errors over all rated movies.
+- **Regularization term**: prevents overfitting by penalizing large parameter values.
+
+Mathematically, the cost function is:
+$$ J = \frac{1}{2} \sum\_{(i,j): r(i,j)=1} (\mathbf{w}^{(j)} \cdot \mathbf{x}^{(i)} + b^{(j)} - y^{(i,j)})^2 + \frac{\lambda}{2} \left( \sum_j \sum_k (\mathbf{w}\_k^{(j)})^2 + \sum_i \sum_k (\mathbf{x}\_k^{(i)})^2 \right) $$
+where $ \lambda $ is the regularization parameter.
+
+<a name="ex01"></a>
+
+#### Exercise 1: Implement the Cost Function
+
+Here is a for-loop implementation of the cost function:
+
+```python
+def cofi_cost_func(X, W, b, Y, R, lambda_):
+    """
+    计算协同过滤的成本函数。
+
+    参数:
+        X: 电影特征矩阵 (n_m x n)
+        W: 用户参数矩阵 (n_u x n)
+        b: 用户偏置向量 (1 x n_u)
+        Y: 用户评分矩阵 (n_m x n_u)
+        R: 指示矩阵 (n_m x n_u)
+        lambda_: 正则化参数
+
+    返回:
+        J: 总成本
+    """
+    nm, nu = Y.shape
+    J = 0
+
+    # 计算误差项
+    for j in range(nu):
+        w = W[j, :]
+        b_j = b[0, j]
+        for i in range(nm):
+            x = X[i, :]
+            y = Y[i, j]
+            r = R[i, j]
+            J += r * (np.dot(w, x) + b_j - y) ** 2
+
+    J = J / 2  # 除以 2
+    J += (lambda_ / 2) * (np.sum(W ** 2) + np.sum(X ** 2))  # 正则化
+
+    return J
+```
+
+**Code explanation:**
+
+- `nm, nu`: number of movies and users.
+- The nested loops iterate over all users and movies, computing the error only when $ R[i,j] = 1 $.
+- `np.dot(w, x) + b_j`: predicted rating.
+- `(np.dot(w, x) + b_j - y) ** 2`: squared error.
+- `r * ...`: accumulates only rated entries.
+- `J / 2`: divides the error term by 2.
+- `(lambda_ / 2) * (np.sum(W ** 2) + np.sum(X ** 2))`: regularization term.
+
+#### Vectorized Implementation
+
+For loops are inefficient on large datasets. We use TensorFlow to implement a vectorized version:
+
+```python
+import tensorflow as tf
+
+def cofi_cost_func_v(X, W, b, Y, R, lambda_):
+    """
+    使用 TensorFlow 的向量化成本函数。
+    """
+    j = (tf.linalg.matmul(X, tf.transpose(W)) + b - Y) * R
+    J = 0.5 * tf.reduce_sum(j ** 2) + (lambda_ / 2) * (tf.reduce_sum(X ** 2) + tf.reduce_sum(W ** 2))
+    return J
+```
+
+**Vectorization explained:**
+
+- `tf.linalg.matmul(X, tf.transpose(W))`: computes a matrix of all predicted ratings.
+- `+ b`: broadcasts the bias to each user.
+- `* R`: keeps only rated entries.
+- `tf.reduce_sum(j ** 2)`: sums the squares of all errors.
+- The regularization term uses `tf.reduce_sum(X ** 2)` and `tf.reduce_sum(W ** 2)`.
+
+---
+
+<a name="5"></a>
+
+
+## 5 - Training the Movie Recommendation Model
+
+We use gradient descent to minimize the cost function and learn $ \mathbf{X} $, $ \mathbf{W} $, and $ \mathbf{b} $. Since the model is not a standard neural network, we use a custom TensorFlow training loop.
+
+### Normalizing Ratings
+
+Before training, normalize the ratings so that each movie's ratings have a mean of 0:
+
+```python
+def normalizeRatings(Y, R):
+    """
+    归一化评分，减去每部电影的平均评分。
+    """
+    Ymean = (R * Y).sum(1) / R.sum(1)
+    Ymean = Ymean.reshape(-1, 1)
+    Ynorm = Y - Ymean
+    return Ynorm, Ymean
+```
+
+```python
+Ynorm, Ymean = normalizeRatings(Y, R)
+```
+
+### Initializing Parameters
+
+Randomly initialize $ \mathbf{X} $, $ \mathbf{W} $, and $ \mathbf{b} $:
+
+```python
+num_movies, num_users = Y.shape
+num_features = 100  # 特征数量
+
+tf.random.set_seed(1234)
+X = tf.Variable(tf.random.normal((num_movies, num_features), dtype=tf.float64), name='X')
+W = tf.Variable(tf.random.normal((num_users, num_features), dtype=tf.float64), name='W')
+b = tf.Variable(tf.random.normal((1, num_users), dtype=tf.float64), name='b')
+```
+
+### Training Loop
+
+Use the Adam optimizer and `GradientTape` for gradient descent:
+
+```python
+optimizer = tf.keras.optimizers.Adam(learning_rate=1e-1)
+iterations = 200
+lambda_ = 1
+
+for iter in range(iterations):
+    with tf.GradientTape() as tape:
+        cost_value = cofi_cost_func_v(X, W, b, Ynorm, R, lambda_)
+
+    grads = tape.gradient(cost_value, [X, W, b])
+    optimizer.apply_gradients(zip(grads, [X, W, b]))
+
+    if iter % 20 == 0:
+        print(f"训练损失（迭代 {iter}）：{cost_value.numpy():0.1f}")
+```
+
+**Example output:**
+
+```
+训练损失（迭代 0）：2321191.3
+训练损失（迭代 20）：136168.7
+...
+训练损失（迭代 180）：2902.1
+```
+
+The cost decreases steadily, indicating that the model is learning better parameters.
+
+---
+
+<a name="6"></a>
+
+
+## 6 - Generating Recommendations
+
+Once training is complete, we can generate recommendations for a new user. Below are the steps for adding your own ratings and generating recommendations.
+
+### Adding Ratings for a New User
+
+Suppose you rate a few movies (ratings from 0.5 to 5):
+
+```python
+movieList, movieList_df = load_Movie_List_pd()  # 假设加载电影列表
+my_ratings = np.zeros(num_movies)
+
+# 示例评分
+my_ratings[2700] = 5  # Toy Story 3 (2010)
+my_ratings[2609] = 2  # Persuasion (2007)
+my_ratings[929] = 5   # Lord of the Rings: The Return of the King
+my_ratings[246] = 5   # Shrek (2001)
+my_ratings[2716] = 3  # Inception
+my_ratings[1150] = 5  # The Incredibles (2004)
+my_ratings[382] = 2   # Amelie
+my_ratings[366] = 5   # Harry Potter and the Sorcerer's Stone
+my_ratings[622] = 5   # Harry Potter and the Chamber of Secrets
+my_ratings[988] = 3   # Eternal Sunshine of the Spotless Mind
+my_ratings[2925] = 1  # Louis Theroux: Law & Disorder
+my_ratings[2937] = 1  # Nothing to Declare
+my_ratings[793] = 5   # Pirates of the Caribbean
+
+my_rated = [i for i in range(len(my_ratings)) if my_ratings[i] > 0]
+```
+
+### Updating the Dataset
+
+Add the new user's ratings to $ Y $ and $ R $:
+
+```python
+Y = np.c_[my_ratings, Y]
+R = np.c_[(my_ratings != 0).astype(int), R]
+Ynorm, Ymean = normalizeRatings(Y, R)
+```
+
+### Retraining the Model
+
+Reinitialize and train the model with the updated dataset:
+
+```python
+num_movies, num_users = Y.shape
+num_features = 100
+
+tf.random.set_seed(1234)
+X = tf.Variable(tf.random.normal((num_movies, num_features), dtype=tf.float64), name='X')
+W = tf.Variable(tf.random.normal((num_users, num_features), dtype=tf.float64), name='W')
+b = tf.Variable(tf.random.normal((1, num_users), dtype=tf.float64), name='b')
+
+optimizer = tf.keras.optimizers.Adam(learning_rate=1e-1)
+for iter in range(iterations):
+    with tf.GradientTape() as tape:
+        cost_value = cofi_cost_func_v(X, W, b, Ynorm, R, lambda_)
+    grads = tape.gradient(cost_value, [X, W, b])
+    optimizer.apply_gradients(zip(grads, [X, W, b]))
+    if iter % 20 == 0:
+        print(f"训练损失（迭代 {iter}）：{cost_value.numpy():0.1f}")
+```
+
+### Predicting Ratings
+
+Use the trained parameters to predict all ratings:
+
+```python
+p = np.matmul(X.numpy(), np.transpose(W.numpy())) + b.numpy()
+pm = p + Ymean  # 恢复均值
+my_predictions = pm[:, 0]  # 新用户的预测评分
+```
+
+### Generating Recommendations
+
+Sort by predicted rating and recommend movies that haven't been rated:
+
+```python
+ix = tf.argsort(my_predictions, direction='DESCENDING')
+for i in range(17):
+    j = ix[i]
+    if j not in my_rated:
+        print(f'预测评分 {my_predictions[j]:0.2f}：{movieList[j]}')
+```
+
+**Example output:**
+
+```
+预测评分 4.49：My Sassy Girl (2001)
+预测评分 4.48：Memento (2000)
+预测评分 4.47：Laggies (2014)
+...
+```
+
+### Comparing Predictions with Actual Ratings
+
+Check how accurately the model predicts movies you've already rated:
+
+```python
+print('\n原始评分 vs 预测评分：\n')
+for i in range(len(my_ratings)):
+    if my_ratings[i] > 0:
+        print(f'原始 {my_ratings[i]}，预测 {my_predictions[i]:0.2f}：{movieList[i]}')
+```
+
+**Example output:**
+
+```
+原始 5.0，预测 4.90：Shrek (2001)
+原始 5.0，预测 4.84：Harry Potter and the Sorcerer's Stone
+原始 2.0，预测 2.13：Amelie
+...
+```
+
+### Filtering for High-Quality Recommendations
+
+To make the recommendations more reliable, we can filter out movies with few ratings:
+
+```python
+filter = (movieList_df["number of ratings"] > 20)
+movieList_df["pred"] = my_predictions
+movieList_df = movieList_df.reindex(columns=["pred", "mean rating", "number of ratings", "title"])
+movieList_df.loc[ix[:300]].loc[filter].sort_values("mean rating", ascending=False)
+```
+
+**Example output:**
+
+| Movie ID | Predicted Rating | Mean Rating | Number of Ratings | Title                   |
+| -------- | ---------------- | ----------- | ----------------- | ----------------------- |
+| 1743     | 4.03             | 4.25        | 107               | Departed, The (2006)    |
+| 2112     | 3.99             | 4.24        | 149               | Dark Knight, The (2008) |
+| 211      | 4.48             | 4.12        | 159               | Memento (2000)          |
+| ...      | ...              | ...         | ...               | ...                     |
+
+This shows that the model recommends highly rated and popular movies such as *The Departed* and *The Dark Knight*.
+
+### 6.1 Hyperparameter Tuning Tips (Common Beginner Questions)
+
+If your recommendations don't seem like movies you'd enjoy, it's usually not because the model has failed; it's more likely that the hyperparameters haven't been tuned yet. The three most common knobs are:
+
+- `num_features` (latent vector dimension): too small leads to underfitting; too large makes overfitting likely.
+- `lambda_` (regularization strength): too small memorizes noise; too large smooths away individuality.
+- `learning_rate`: too large causes loss oscillation; too small makes convergence too slow.
+
+We suggest tuning in the following order:
+
+1. First fix `num_features=32` and search over `lambda_` (e.g., `0.001 ~ 0.1`).
+2. Then fix `lambda_` and tune `learning_rate`.
+3. Finally try different values of `num_features` (16 / 32 / 64).
+
+### 6.2 How Do We Handle the Cold-Start Problem?
+
+Collaborative filtering struggles most when there is no historical data:
+
+- **New-user cold start**: Ask the user to rate 5–10 movies first to quickly establish an initial preference vector.
+- **New-movie cold start**: Use content features (genre, cast, synopsis embedding) to create an initial vector.
+
+In practice, a common approach is **hybrid recommendation**:
+
+```
+最终分数 = α * 协同过滤分 + (1-α) * 内容模型分
+```
+
+This way, even if a user or movie is brand new, there will still be recommendations rather than “no recommendations at all.”
+
+### 6.3 Interactive Visualization Exploration
+
+The three interactive components below help you understand the “vector space,” “training dynamics,” and “ranking logic,” respectively:
+
+<IframeEmbed
+  src="/visualizations/recsysnn-embedding-space.html"
+  minHeight={760}
+  title="RecSysNN 嵌入空间可视化"
+/>
+
+<IframeEmbed
+  src="/visualizations/recsysnn-training-lab.html"
+  minHeight={760}
+  title="RecSysNN 训练动态实验"
+/>
+
+<IframeEmbed
+  src="/visualizations/recsysnn-ranking-simulator.html"
+  minHeight={760}
+  title="RecSysNN 排序模拟器"
+/>
+
+---
+
+<a name="7"></a>
+
+
+## 7 - Summary
+
+Congratulations on completing this hands-on journey through collaborative filtering! In this article, you learned:
+
+- How collaborative filtering predicts user ratings through matrix factorization.
+- How to build a recommender system using the MovieLens dataset.
+- How to implement and optimize the cost function for collaborative filtering.
+- How to train a model with TensorFlow and generate personalized recommendations.
+
+### Next Steps
+
+- Try adjusting hyperparameters (such as the number of features `num_features` or the learning rate).
+- Explore the cold-start problem (recommendations for new users or new movies).
+- Study more advanced recommendation techniques, such as deep learning or hybrid recommender systems.
+
+Want to go deeper? Check out these resources:
+
+- [MovieLens Dataset](https://grouplens.org/datasets/movielens/latest/)
+- [TensorFlow Custom Training Loop](https://www.tensorflow.org/guide/keras/writing_a_training_loop_from_scratch)
+- [MovieLens Dataset Paper](https://doi.org/10.1145/2827872)
+
+
+## We hope this article opened the door to recommender systems for you! Now go recommend a movie to a friend! 🎬✨
+
+The full code is open-sourced in this [GitHub repository](https://github.com/kkkano/machine-learning-notebook/blob/main/C3/W2_RecSysNN_Assignment.ipynb).
+
+**Some of the content and ideas in this article draw on [Andrew Ng](https://www.andrewng.org/)'s explanations in the [Coursera Machine Learning course](https://www.coursera.org/learn/machine-learning). Thanks to him for his outstanding contributions to machine learning.**

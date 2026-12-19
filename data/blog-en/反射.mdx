@@ -1,0 +1,806 @@
+---
+title: 'Java Reflection: Detailed Explanation and Practical Applications'
+date: '2025-02-23'
+tags:
+  - Java
+draft: false
+comments: true
+summary: >-
+  An in-depth analysis of the core concepts, usage, and real-world applications
+  of Java's reflection mechanism.
+authors:
+  - allen
+sourceHash: ca69332004b971de
+---
+# Java Reflection Mechanism
+
+
+## Introduction to Reflection
+
+### What Is Reflection
+
+The Java reflection mechanism allows a program, while running, to inspect any class and obtain all of its fields and methods; for any object, it can invoke any of its methods and access any of its fields. This ability to dynamically obtain information and dynamically invoke methods on objects is called the Java reflection mechanism.
+
+### What Reflection Can Do in Java
+
+- Determine the class to which any object belongs at runtime
+- Construct an object of any class at runtime
+- Determine the member variables and methods of any class at runtime
+- Invoke any method on any object at runtime
+
+### What Is the Reflection Mechanism Used For?
+
+- Java's reflection mechanism can operate on bytecode files (it can read and modify bytecode files).
+- Reflection can also operate on code fragments (class files).
+
+### Where Is Reflection Used?
+
+- Web servers use reflection to invoke Servlet service methods.
+- Development tools such as Eclipse use reflection to dynamically parse an object's type and structure and to dynamically suggest the object's fields and methods.
+- Modular development can use reflection to invoke the corresponding bytecode.
+- The dynamic proxy design pattern also uses reflection.
+- Frameworks such as Spring and Hibernate are also implemented using CGLIB reflection:
+  1. JDBC uses reflection to dynamically load database drivers.
+  2. Many frameworks use reflection to inject fields and invoke methods, such as Spring.
+
+### What Are the Application Scenarios for Reflection?
+
+1. When connecting to a database with JDBC, use `Class.forName()` to load the database driver through reflection.
+2. The Spring framework also uses reflection extensively; the most classic example is its XML configuration mode.
+
+### JDBC Key Point (Class.forName Triggers Class Loading)
+
+If you only want a class's static initializer block to run and want nothing else to execute, you can use:
+
+```java
+Class.forName("完整类名");
+```
+
+Executing this method causes the class to be loaded, and the static initializer block runs when the class is loaded.
+
+### How Spring Loads Beans via XML Configuration
+
+1. Load all XML or Properties configuration files in the program into memory.
+2. In Java code, parse the contents of the XML or properties file to obtain the bytecode string of the corresponding entity class and the related field information.
+3. Use reflection to obtain a Class instance for a class from that string.
+4. Dynamically configure the properties of the instance.
+
+See the database connection and Spring reflection examples: [Interviewer: Explain the Application Scenarios of Java Reflection](https://zhuanlan.zhihu.com/p/394766551)
+
+### Advantages and Disadvantages of Reflection
+
+- **Advantages**: Runtime type inspection and dynamic class loading (dynamically executing methods and accessing fields based on business needs at runtime), which improves code flexibility.
+- **Disadvantages**: Performance bottleneck: reflection is effectively a series of interpreted operations that tell the JVM what to do, so it is much slower than direct Java code.
+
+### Which Package Contains the Classes Related to Reflection?
+
+```java
+java.lang.reflect.*;
+```
+
+
+## Steps for Using Reflection (Obtaining a Class Object and Invoking Object Methods)
+
+### Three Ways to Obtain a Class Object
+
+1. By creating an object with new: `对象.getClass()`
+2. By path: `Class.forName("完整类名带包名")` is a static method.  
+   For example, with `com.mysql.jdbc.Driver`, the Driver class has already been loaded into the JVM and has completed its class initialization.
+3. By class name: `任何类型（类名）.class`. Obtains a `Class<?> clz` object.
+
+#### Code Example
+
+```java
+public class Student {
+    private int id;
+    String name;
+    protected boolean sex;
+    public float score;
+}
+
+public class Get {
+    // 获取反射机制三种方式
+    public static void main(String[] args) throws ClassNotFoundException {
+        // 方式一（通过建立对象）
+        Student stu = new Student();
+        Class classobj1 = stu.getClass();
+        System.out.println(classobj1.getName());
+
+        // 方式二（所在通过路径-相对路径）
+        Class classobj2 = Class.forName("fanshe.Student");
+        System.out.println(classobj2.getName());
+
+        // 方式三（通过类名）
+        Class classobj3 = Student.class;
+        System.out.println(classobj3.getName());
+    }
+}
+```
+
+### Obtain a Constructor Object and Create an Object Through the Constructor
+
+```java
+Clazz.getConstructor([String.class]);
+Con.newInstance([参数]);
+```
+
+### Create an Instance Object Through a Reflected Class Object
+
+Equivalent to the no-arg constructor of `new类名()`:
+
+```java
+Cls.newInstance(); // 对象.newInstance()
+```
+
+Note: Internally, the `newInstance()` method actually invokes the no-arg constructor, so the no-arg constructor must exist. Otherwise, it throws a `java.lang.InstantiationException`.
+
+#### Using the `newInstance()` Method of a Class Object
+
+```java
+Object instance = clazz1.newInstance();
+```
+
+#### Code Example
+
+```java
+class ReflectTest02 {
+    public static void main(String[] args) throws ClassNotFoundException, InstantiationException, IllegalAccessException {
+        // 下面这段代码是以反射机制的方式创建对象。
+        // 通过反射机制，获取Class，通过Class来实例化对象
+        Class c = Class.forName("javase.reflectBean.User");
+        // newInstance() 这个方法会调用User这个类的无参数构造方法，完成对象的创建。
+        // 重点是：newInstance()调用的是无参构造，必须保证无参构造是存在的！
+        Object obj = c.newInstance();
+        System.out.println(obj);
+    }
+}
+```
+
+### Instantiate an Object Through a Constructor: Code Example
+
+```java
+// 取得无参构造
+Constructor<?> constructor2 = clazz1.getConstructor();
+// 通过无参构造创建一个对象
+Object child1 = constructor2.newInstance();
+
+// 取得指定参数的构造方法对象
+Constructor<?> constructor3 = clazz1.getConstructor(String.class, int.class);
+// 通过构造方法对象创建一个对象
+constructor3.newInstance("wenpan", 21);
+```
+
+### Obtain a Field Object Through a Class Object
+
+- Get all public fields of a class, including fields inherited from superclasses:
+  ```java
+  Field c = cls.getFields();
+  ```
+- Get all fields declared by a class, including public, private, and protected fields, but excluding fields declared by superclasses:
+  ```java
+  Field c = cls.getDeclaredFields();
+  ```
+
+### Obtain a Method Object Through a Class Object
+
+- Can only obtain public methods:
+  ```java
+  Cls.getMethod("方法名", class...parameaType);
+  ```
+- Obtain a method with any modifier; private methods cannot be executed:
+  ```java
+  Cls.getDeclaredMethod("方法名");
+  ```
+- Allow a private method to be executed:
+  ```java
+  M.setAccessible(true);
+  ```
+
+### Invoke a Method
+
+```java
+Method.invoke(obj实例对象, obj可变参数); // 是有返回值的
+```
+
+### Which Is More Efficient: Creating Objects with Java Reflection or with new?
+
+Creating objects with `new` is more efficient.  
+Java code must be compiled before it runs in the virtual machine; Java files are generally converted into class files by a front-end compiler such as `javac`. At runtime, bytecode files may be converted into machine code by a JIT compiler, or Java files may be compiled directly into native machine code by an AOT compiler. The JIT optimizes the program during runtime, but reflection uses dynamic resolution, so some JVM optimizations may not be applied.  
+The blog post below provides a code example: [Java Reflection vs. new: Efficiency Comparison](https://blog.csdn.net/sunny_json/article/details/113047372)
+
+### What Are the Important Classes Related to Reflection?
+
+|             **Class**              |                              **Meaning**                               |
+| :-----------------------------: | :-----------------------------------------------------------------: |
+|        `java.lang.Class`        |             Represents the entire bytecode. Represents a type and an entire class.             |
+|   `java.lang.reflect.Method`    |             Represents a method's bytecode. Represents a method in a class.             |
+| `java.lang.reflect.Constructor` |          Represents a constructor's bytecode. Represents a constructor in a class.          |
+|    `java.lang.reflect.Field`    | Represents a field's bytecode. Represents a class's member variables (static variables + instance variables). |
+
+Note: You must obtain the Class object first before you can obtain Method, Constructor, or Field objects.
+
+### Class Code Example
+
+```java
+java.lang.Class:
+public class User {
+    // Field
+    int no;
+
+    // Constructor
+    public User() {
+    }
+
+    public User(int no) {
+        this.no = no;
+    }
+
+    // Method
+    public void setNo(int no) {
+        this.no = no;
+    }
+
+    public int getNo() {
+        return no;
+    }
+}
+```
+
+
+## Reflection Field [Reflecting/Decompiling a Class's Fields]
+
+### Methods of the Class Class
+
+|                                **Method Name**                                |                                                        **Notes**                                                         |
+| :----------------------------------------------------------------------: | :---------------------------------------------------------------------------------------------------------------------: |
+|                         `public T newInstance()`                         |                                                        Create an object                                                        |
+|                        `public String getName()`                         |                                                   Return the fully qualified class name including package                                                   |
+|                     `public String getSimpleName()`                      |                                                        Return the class name                                                        |
+|                       `public Field[] getFields()`                       |                                               Return fields modified by `public` in the class                                               |
+|                   `public Field[] getDeclaredFields()`                   |                                                   Return all fields in the class                                                   |
+|               `public Field getDeclaredField(String name)`               |                                             Get the specified field by the field name `name`                                             |
+|                    `public native int getModifiers()`                    | Get the field's modifier list. The returned modifier is a number, and each number is the code for a modifier [generally used with the `Modifier` class's `toString(int x)` method] |
+|                  `public Method[] getDeclaredMethods()`                  |                                                 Return all instance methods in the class                                                 |
+| `public Method getDeclaredMethod(String name, Class<?>… parameterTypes)` |                                         Get the specified method by method name `name` and formal parameters                                         |
+|           `public Constructor<?>[] getDeclaredConstructors()`            |                                                 Return all constructors in the class                                                 |
+|  `public Constructor getDeclaredConstructor(Class<?>… parameterTypes)`   |                                             Get the specified constructor by formal parameters                                             |
+
+### Obtain a Class's Superclass and All Implemented Interfaces
+
+|                     **Method**                     |         **Notes**         |
+| :----------------------------------------------: | :----------------------: |
+| `public native Class<? super T> getSuperclass()` |     Return the superclass of the calling class     |
+|       `public Class<?>[] getInterfaces()`        | Return the set of interfaces implemented by the calling class |
+
+### Methods of the Field Class
+
+|                 **Method Name**                  |                                                        **Notes**                                                         |
+| :-----------------------------------------: | :---------------------------------------------------------------------------------------------------------------------: |
+|          `public String getName()`          |                                                       Return the field name                                                        |
+|         `public int getModifiers()`         | Get the field's modifier list. The returned modifier is a number, and each number is the code for a modifier [generally used with the `Modifier` class's `toString(int x)` method] |
+|         `public Class<?> getType()`         |                       Return the field type as a `Class` type [generally used with the `Class` class's `getSimpleName()` method]                       |
+| `public void set(Object obj, Object value)` |                                                       Set the field value                                                        |
+|       `public Object get(Object obj)`       |                                                       Read the field value                                                        |
+
+### Decompile a Class's Fields (all fields of this class, excluding superclasses and interfaces): Code Example
+
+```java
+class ReflectTest06 {
+    public static void main(String[] args) throws ClassNotFoundException {
+        Class studentClass = Class.forName("javase.reflectBean.Student");
+        Modifier.toString(studentClass.getModifiers());
+        studentClass.getSimpleName();
+
+        // 获取所有的属性
+        Field[] declaredFields = studentClass.getDeclaredFields();
+        for (int i = 0; i < declaredFields.length; i++) {
+            // 属性名称
+            String fieldName = declaredFields[i].getName();
+            // 属性的类型
+            String fieldType = declaredFields[i].getType().getName();
+            // 获取属性的修饰符列表，返回的修饰符是一个数字，每个数字是修饰符的代号
+            String fieldModifier = Modifier.toString(declaredFields[i].getModifiers());
+            System.out.println(fieldModifier + " " + fieldType + " " + fieldName + ";");
+        }
+    }
+}
+```
+
+### Get All Fields in Implemented Interfaces: Code Example
+
+```java
+Field field = clazz1.getDeclaredField("name");
+// 访问私有属性需要设置Accessible为true才可以更改或读取值（get 或 set）
+field.setAccessible(true);
+// 取得instance对象里面的属性值
+System.out.println("更改前的name值：" + field.get(instance));
+// 更改instance对象里的name属性值
+field.set(instance, "文攀啊");
+System.out.println("更改后的name属性值：" + field.get(instance));
+```
+
+### Three Elements Required to Assign a Field Value
+
+- Object (e.g., `s`)
+- Field (e.g., `no`)
+- Value (e.g., `1111`)
+
+### Two Elements Required to Read a Field Value
+
+- Object (e.g., `s`)
+- Field (e.g., `no`)
+
+Note: Usage notes for `set()` and `get()` in the `Field` class:
+
+1. `属性.set(对象, 值)`
+2. `属性.get(对象)`
+
+### Access a Java Object's Field Through Reflection: Code Example
+
+```java
+class ReflectTest07 {
+    public static void main(String[] args) throws ClassNotFoundException, InstantiationException, IllegalAccessException, NoSuchFieldException {
+        // 不使用反射机制给属性赋值
+        Student student = new Student();
+        student.no = 1111;
+        System.out.println(student.no);
+
+        // 使用反射机制给属性赋值
+        Class studentClass = Class.forName("javase.reflectBean.Student");
+
+        Object obj = studentClass.newInstance();
+
+        Field noField = studentClass.getDeclaredField("no");
+        noField.set(obj, 22222);
+        System.out.println(noField.get(obj));
+    }
+}
+```
+
+### Can `set()` Access Private Fields?
+
+No. You must break encapsulation first.
+
+### Field Methods
+
+|                 **Method**                  |              **Notes**               |
+| :---------------------------------------: | :---------------------------------: |
+| `public void setAccessible(boolean flag)` | Defaults to `false`; set to `true` to break encapsulation |
+
+#### Code Example
+
+```java
+Field nameField = studentClass.getDeclaredField("name");
+nameField.setAccessible(true);
+nameField.set(obj, "xiaowu");
+System.out.println(nameField.get(obj));
+```
+
+## Reflection Method [Reflecting/Decompiling a Class's Methods]
+
+### Methods of the Method Class
+
+|                    **Method**                    |                                                        **Description**                                                         |
+| :----------------------------------------------: | :---------------------------------------------------------------------------------------------------------------------: |
+|            `public String getName()`             |                                                       Returns the method name                                                        |
+|           `public int getModifiers()`            |                     Gets the method's modifier list. The returned modifiers are numbers, each representing a modifier code. [Usually used with the `Modifier` class's `toString(int x)` method] |
+|        `public Class<?> getReturnType()`         |                       Returns the method's return type as a `Class` object. [Usually used with the `Class` class's `getSimpleName()` method]                       |
+|     `public Class<?>[] getParameterTypes()`      |        Returns the method's parameter type list (a method may have multiple parameters). [The result is usually used with the `Class` class's `getSimpleName()` method]         |
+| `public Object invoke(Object obj, Object… args)` |                                                        Invokes the method                                                         |
+
+### Decompiling a Class's Methods
+
+```java
+class ReflectTest09 {
+    public static void main(String[] args) throws ClassNotFoundException {
+        Class userServiceClass = Class.forName("java.lang.String");
+
+        StringBuilder s = new StringBuilder();
+        s.append(Modifier.toString(userServiceClass.getModifiers()));
+        s.append(" class ");
+        s.append(userServiceClass.getSimpleName());
+        s.append(" {\n");
+
+        // 获取所有的Method（包括私有的！）
+        Method[] methods = userServiceClass.getDeclaredMethods();
+        for (Method m : methods) {
+            s.append("\t");
+            // 获取修饰符列表
+            s.append(Modifier.toString(m.getModifiers()));
+            s.append(" ");
+            // 获取方法的返回值类型
+            s.append(m.getReturnType().getSimpleName());
+            s.append(" ");
+            // 获取方法名
+            s.append(m.getName());
+            s.append("(");
+            // 方法的修饰符列表（一个方法的参数可能会有多个）
+            Class[] parameterTypes = m.getParameterTypes();
+            for (int i = 0; i < parameterTypes.length; i++) {
+                s.append(parameterTypes[i].getSimpleName());
+                if (i != parameterTypes.length - 1) s.append(", ");
+            }
+            s.append(") {}\n");
+        }
+        s.append("}");
+        System.out.println(s);
+    }
+}
+```
+
+### Four Elements of Invoking a Method
+
+- Example: invoking the `login` method of the `userService` object
+  1. The object `userService`
+  2. The method name `login`
+  3. The argument list
+  4. The return value
+
+Note: points to keep in mind when using `invoke()` in the `Method` class:
+
+```java
+方法.invoke(对象, 实参);
+```
+
+### Getting All Methods of a Class (Including Superclasses and Implemented Interfaces)
+
+```java
+Method[] methods = clazz1.getMethods();
+```
+
+#### Code Example
+
+```java
+Method[] methods = clazz1.getMethods();
+// 输出取得的方法
+for (int i = 0; i < methods.length; i++) {
+    StringBuffer buffer = new StringBuffer();
+    // 方法修饰符
+    String modifier = Modifier.toString(methods[i].getModifiers());
+    // 返回值类型
+    String returnType = methods[i].getReturnType().getSimpleName();
+    // 方法名
+    String name = methods[i].getName();
+    // 方法参数类型
+    Class<?>[] parameterTypes = methods[i].getParameterTypes();
+    buffer.append(modifier).append(" ").append(returnType).append(" ").append(name).append("(");
+    for (int j = 0; j < parameterTypes.length; j++) {
+        buffer.append(parameterTypes[j].getSimpleName()).append(" arg").append(j);
+        if (j < parameterTypes.length - 1) {
+            buffer.append(",");
+        }
+    }
+    buffer.append(")");
+    // 方法抛出的异常信息
+    Class<?>[] exceptionTypes = methods[i].getExceptionTypes();
+    if (exceptionTypes.length > 0) {
+        buffer.append(" throws");
+    }
+    for (int k = 0; k < exceptionTypes.length; k++) {
+        buffer.append(exceptionTypes[k].getSimpleName());
+        if (k < exceptionTypes.length - 1) {
+            buffer.append(",");
+        }
+    }
+    buffer.append("{ }");
+    System.out.println(buffer);
+}
+```
+
+### Getting All Methods of a Class (Excluding Superclasses and Implemented Interfaces)
+
+```java
+Method[] declaredMethods = clazz1.getDeclaredMethods();
+```
+
+### Invoking a Method on an Object Through Reflection
+
+#### Code Example
+
+```java
+public static void main(String[] args) throws Exception {
+    // 使用反射将Child类的Class对象加载进来
+    Class<?> clazz1 = Class.forName("com.wp.reflect.entity.Child");
+    // 创建一个实例对象（使用反射调用方法必须要有实例对象）
+    Object instance = clazz1.newInstance();
+    // 通过方法名称和指定的参数类型获取指定方法
+    Method method = clazz1.getDeclaredMethod("setName", String.class);
+    // 调用Method对象的invoke方法执行instance对象的方法
+    method.invoke(instance, "文攀啊");
+
+    // 通过方法名称和指定的参数类型获取指定方法
+    Method getNameMethod = clazz1.getMethod("getName");
+    // 调用Method对象的invoke方法执行方法
+    String name = (String) getNameMethod.invoke(instance);
+    // 输出执行方法返回的结果
+    System.out.println(name);
+}
+```
+
+#### Code Example
+
+```java
+class ReflectTest10 {
+    public static void main(String[] args) throws Exception {
+        // 不使用反射机制，怎么调用方法
+        UserService userService = new UserService();
+        System.out.println(userService.login("admin", "123") ? "登入成功！" : "登入失败！");
+
+        // 使用反射机制调用方法
+        Class userServiceClass = Class.forName("javase.reflectBean.UserService");
+        Object obj = userServiceClass.newInstance();
+        Method loginMethod = userServiceClass.getDeclaredMethod("login", String.class, String.class);
+        Object resValues = loginMethod.invoke(obj, "admin", "123");
+        System.out.println(resValues);
+    }
+}
+```
+
+### Getting a Method by Method Name and Parameter Types
+
+```java
+Method method = clazz1.getDeclaredMethod("setName", String.class);
+```
+
+
+## Reflection Constructor [Reflecting/Decompiling a Class's Constructors]
+
+### Methods of the Constructor Class
+
+|                **Method**                 |                                                          **Description**                                                           |
+| :---------------------------------------: | :-------------------------------------------------------------------------------------------------------------------------: |
+|         `public String getName()`         |                                                       Returns the constructor name                                                        |
+|        `public int getModifiers()`        | Gets the constructor's modifier list. The returned modifiers are numbers, each representing a modifier code. [Usually used with the `Modifier` class's `toString(int x)` method] |
+|  `public Class<?>[] getParameterTypes()`  |        Returns the constructor's parameter type list (a method may have multiple parameters). [The result is usually used with the `Class` class's `getSimpleName()` method]         |
+| `public T newInstance(Object … initargs)` |                                              Creates an object [the arguments are the data used to create the object]                                               |
+
+### Getting All Constructors of a Class
+
+```java
+Class<?> clazz1 = Class.forName("xxxx");
+Constructor<?>[] constructors = clazz1.getConstructors();
+Constructor<?>[] constructors1 = clazz1.getDeclaredConstructors();
+```
+
+### Getting a Constructor by Parameter Types
+
+```java
+Constructor<?> constructor1 = clazz1.getDeclaredConstructor(String.class);
+System.out.println(constructor1);
+```
+
+### Decompiling a Class's Constructors
+
+#### Code Example
+
+```java
+class ReflectTest11 {
+    public static void main(String[] args) throws ClassNotFoundException {
+        StringBuilder s = new StringBuilder();
+
+        Class vipClass = Class.forName("javase.reflectBean.Vip");
+
+        s.append(Modifier.toString(vipClass.getModifiers()));
+        s.append(" class ");
+        s.append(vipClass.getSimpleName());
+        s.append("{\n");
+
+        Constructor[] constructors = vipClass.getDeclaredConstructors();
+        for (Constructor c : constructors) {
+            s.append("\t");
+            s.append(Modifier.toString(c.getModifiers()));
+            s.append(" ");
+            s.append(vipClass.getSimpleName());
+            s.append("(");
+            Class[] parameterTypes = c.getParameterTypes();
+            for (int i = 0; i < parameterTypes.length; i++) {
+                s.append(parameterTypes[i].getSimpleName());
+                if (i != parameterTypes.length - 1) s.append(", ");
+            }
+            s.append("){}\n");
+        }
+
+        s.append("}");
+        System.out.println(s);
+    }
+}
+```
+
+### Two Steps to Create an Object with Reflection
+
+1. First, get the constructor that takes parameters [using the `Class.getDeclaredConstructor()` method].
+2. Invoke the constructor to create an object [using the `Constructor` class's `newInstance()` method].
+
+### Instantiating a Java Object by Invoking a Constructor Through Reflection
+
+#### Code Example
+
+```java
+class ReflectTest12 {
+    public static void main(String[] args) throws Exception {
+        // 不适用反射创建对象
+        Vip vip1 = new Vip();
+        Vip vip2 = new Vip(123, "zhangsan", "2001-10-19", false);
+
+        // 使用反射机制创建对象（以前）
+        Class vipClass = Class.forName("javase.reflectBean.Vip");
+        Object obj1 = vipClass.newInstance(); // Class类的newInstance方法
+        System.out.println(obj1);
+
+        // 使用反射机制创建对象（现在）
+        Constructor c1 = vipClass.getDeclaredConstructor(int.class, String.class, String.class, boolean.class);
+        Object obj2 = c1.newInstance(321, "lsi", "1999-10-11", true); // Constructor类的newInstance方法
+        System.out.println(obj2);
+
+        Constructor c2 = vipClass.getDeclaredConstructor();
+        Object obj3 = c2.newInstance();
+        System.out.println(obj3);
+    }
+}
+```
+
+Note: To invoke the no-arg constructor, simply pass no arguments to the `getDeclaredConstructor()` method [this has the same effect as the `Class` class's `newInstance()` method].
+
+### Getting a Class's Superclass and Implemented Interfaces
+
+Two methods [in the `Class` class]:
+
+```java
+public native Class<? super T> getSuperclass();
+public Class<?>[] getInterfaces();
+```
+
+#### Code Example
+
+```java
+class ReflectTest13 {
+    public static void main(String[] args) throws Exception {
+        Class vipClass = Class.forName("java.lang.String");
+        Class superclass = vipClass.getSuperclass();
+        Class[] interfaces = vipClass.getInterfaces();
+        System.out.println(superclass.getName());
+        for (Class i : interfaces) {
+            System.out.println(i.getName());
+        }
+    }
+}
+```
+
+### Using Reflection to Work with Annotations
+
+### Code Example: Getting Annotations on a Class and Its Fields Through Reflection
+
+```java
+public static void main(String[] args) throws Exception {
+    User user = new User();
+    // 取得类上的所有注解
+    Annotation[] annotations = user.getClass().getAnnotations();
+    // 获取类上指定类型的注解
+    MyAnnotation annotation = user.getClass().getAnnotation(MyAnnotation.class);
+    // 获取类的某个属性上的所有注解
+    Annotation[] allAnnotations = user.getClass().getDeclaredField("name").getAnnotations();
+    // 获取类的某个属性上指定类型的注解
+    MyAnnotation annotation1 = user.getClass().getDeclaredField("name").getAnnotation(MyAnnotation.class);
+    // 获取注解的属性
+    String value = annotation1.value();
+    String pattern = annotation1.pattern();
+}
+```
+
+### Practical Reflection Examples
+
+### Adding a `String` Element to an `int` Collection Using Reflection
+
+Principle: first, use reflection to get the `add()` method of the `List` collection; then, invoke that method through reflection to add a `String` element to the `list`.
+
+#### Code Example
+
+```java
+// 创建一个int类型的集合
+ArrayList<Integer> list = new ArrayList<Integer>();
+
+// 取得集合的添加方法
+Method addMethod = list.getClass().getMethod("add", Object.class);
+
+// 执行集合的add方法，向集合中添加一个String类型元素
+addMethod.invoke(list, "wenpan");
+System.out.println("取得元素=========================>" + list.get(0));
+```
+
+### Modifying an Array Element's Value Through Reflection
+
+Principle: use `Array.get()` and `Array.set()` from reflection to read and modify array elements.
+
+#### Code Example
+
+```java
+int temp[] = {1, 2, 3, 4, 5};
+System.out.println("数组第一个元素：" + Array.get(temp, 0));
+Array.set(temp, 0, 100);
+System.out.println("修改之后数组第一个元素为：" + Array.get(temp, 0));
+```
+
+#### Additional Methods
+
+```java
+int temp[] = {1, 2, 3, 4, 5};
+// 取得数组的类型，该方法为动态扩展数组大小做铺垫
+Class<?> componentType = temp.getClass().getComponentType();
+System.out.println("数组类型：" + componentType.getName());
+System.out.println("数组长度：" + Array.getLength(temp));
+```
+
+### Resizing an Array Through Reflection
+
+Principle: use reflection to get the original array's component type, create a new array of the specified length with `Array.newInstance()` based on that type, and finally copy the original array's data into the new array using `System.arraycopy()`.
+
+```java
+public static Object arrayInc(Object obj, int length) {
+    // 取得传入数组的类型，以便于创造出同类型的数组
+    Class<?> componentType = obj.getClass().getComponentType();
+    // 根据传入的数组类型创建出新的指定长度的数组实例
+    Object newArr = Array.newInstance(componentType, length);
+    // 原有的数组长度
+    int originArrLen = Array.getLength(obj);
+    // 将原有的数组数据拷贝到新的数组中去
+    System.arraycopy(obj, 0, newArr, 0, originArrLen);
+    // 返回修改大小后的数组
+    return newArr;
+}
+```
+
+### Implementing a Generic Factory Pattern Through Reflection
+
+```java
+class Factory {
+    /**
+     * 通过传入的全类名返回该类的对象
+     * 但是有一点仍然很麻烦，就是需要知道完整的包名和类名，这里可以使用properties配置文件来完成。
+     * java读取配置文件可实现完全解耦
+     * @param className
+     * @return
+     */
+    public static Object getInstance(String className) {
+        Object instance = null;
+        try {
+            // 通过反射创建对象实例
+            instance = Class.forName(className).newInstance();
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        return instance;
+    }
+}
+
+public static void main(String[] args) {
+    // 反射工厂
+    Apple apple = (Apple) Factory.getInstance("com.wp.reflect.Apple");
+    apple.method();
+    Banana banana = (Banana) Factory.getInstance("com.wp.reflect.Banana");
+    banana.method();
+}
+```
+
+
+## Summary
+
+### Key Points to Remember
+
+- For a field, the most important thing is its name.
+- For an instance method, the most important things are its name and parameter list.
+- For a constructor, the most important thing is its parameter list.
+
+### Core Reflection Workflow
+
+Using Java reflection always revolves around three steps:
+
+1. **Obtain the Class object**: Use one of three approaches—`Class.forName()`, `对象.getClass()`, or `类名.class`—to get the `Class` object of the target class.
+2. **Obtain member objects**: Use methods such as `Class`'s `getField()`, `getMethod()`, and `getConstructor()` to get reflection objects for fields, methods, or constructors.
+3. **Operate on member objects**: Call `Field.get()/set()`, `Method.invoke()`, `Constructor.newInstance()`, etc. to perform dynamic operations on the target object.
+
+### Recommendations
+
+- **Prefer conventional approaches**: Reflection introduces performance overhead. If you can create an object with `new`, avoid using reflection.
+- **Pay attention to access permissions**: Accessing private members requires calling `setAccessible(true)` to bypass encapsulation, but this also means bypassing access control—use it carefully.
+- **Do not overlook exception handling**: Reflection involves checked exceptions such as `ClassNotFoundException`, `NoSuchMethodException`, and `IllegalAccessException`, so handle them properly.
+- **Widely used in frameworks**: Scenarios such as Spring IoC containers, JDBC driver loading, dynamic proxies, and annotation processors rely heavily on reflection. Understanding reflection helps you understand the underlying principles of these frameworks.
