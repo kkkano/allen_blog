@@ -2,7 +2,7 @@
 
 > 写代码，也写下没想明白的事。
 
-Allen Wang 的个人技术博客，聚焦机器学习、深度学习、Transformer / LLM、AI Agent 工程实践与编程随笔。
+Allen Wang 的个人技术博客，聚焦机器学习、AI Agent 工程实践与编程随笔。
 
 - **在线访问**：[https://allenblog.icu](https://allenblog.icu)
 - **订阅源**：[RSS Feed](https://allenblog.icu/feed.xml) · [llms.txt](https://allenblog.icu/llms.txt)
@@ -12,13 +12,12 @@ Allen Wang 的个人技术博客，聚焦机器学习、深度学习、Transform
 ## 核心特性
 
 ### 视觉与阅读体验（Afterglow 设计系统）
-- **三套主题 + 丝滑扫屏动效**：内置暖调浅色、深色、极光渐变（`gradient`）与跟随系统模式；基于 W3C View Transitions API 实现左下角 → 右上角对角扫屏切换，同步支持减弱动效偏好（`prefers-reduced-motion` 及手动开关）。
-- **胶带便签式目录与手绘细节**：桌面端提供半透明悬浮便签目录（`TOCSidebar`），自动高亮当前阅读章节；首页与文章页融入轻盈的手绘笔触、旋转彩色标签药丸与贴纸感卡片细节。
+- **三套主题**：内置暖调浅色、深色、极光渐变（`gradient`）与跟随系统模式；基于 W3C View Transitions API 实现左下角 → 右上角对角扫屏切换，同步支持减弱动效偏好（`prefers-reduced-motion` 及手动开关）。
 - **响应式排版**：桌面端与移动端独立适配，数学公式（KaTeX）、代码块（Prism + 一键复制）、表格与告警引用块均做过细节排版调校。
 
 ### 技术写作与内容管线
 - **Contentlayer2 + MDX**：支持 GFM、数学公式（`remark-math` + `rehype-katex`）、代码高亮（`rehype-prism-plus`）、Mermaid 图表按需渲染、GitHub 风格 Alert，以及编译期 `rehypeStatusSymbols` 插件（自动将正文状态/提示符号转为零 JS 成本的内联矢量 SVG）。
-- **交互式算法可视化**：通过 `<IframeEmbed>` 在文章中嵌入交互式 HTML 实验室（如 Transformer 注意力机制、位置编码、LoRA 数学直觉、决策树、K-Means、MySQL B+ 树等），支持视口懒加载与自适应高度。
+- **交互式算法可视化**：通过 `<IframeEmbed>` 在文章中嵌入交互式 HTML 实验室，支持视口懒加载与自适应高度。
 - **AI & 搜索引擎友好**：构建期自动生成全站与按标签分类的 RSS Feed、Sitemap、`llms.txt` / `llms-full.txt` 以及极简站内搜索索引（`public/search.json`）。
 
 ### 片刻与个人工作台
