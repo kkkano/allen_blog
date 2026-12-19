@@ -8,8 +8,9 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request) {
   const config = githubConfig(request)
-  if (!config || !database) {
-    return NextResponse.redirect(new URL('/studio?error=configure', request.url))
+  if ('error' in config || !database) {
+    const error = 'error' in config ? config.error : 'storage'
+    return NextResponse.redirect(new URL(`/studio?error=${error}`, request.url))
   }
 
   const state = randomBytes(32).toString('base64url')

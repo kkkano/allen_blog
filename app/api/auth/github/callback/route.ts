@@ -8,8 +8,9 @@ export const dynamic = 'force-dynamic'
 export async function GET(request: NextRequest) {
   const config = githubConfig(request)
   const { origin, pathname, searchParams } = request.nextUrl
-  if (!config || origin + pathname !== config.redirectUri) {
-    return NextResponse.redirect(new URL('/studio?error=configure', request.url))
+  if ('error' in config || origin + pathname !== config.redirectUri) {
+    const error = 'error' in config ? config.error : 'callback'
+    return NextResponse.redirect(new URL(`/studio?error=${error}`, request.url))
   }
   const { clientId, clientSecret, adminId, redirectUri, stateCookie } = config
   function finish(error?: string) {

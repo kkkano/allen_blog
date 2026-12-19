@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { database } from './db'
+import { ownerId } from './githubOAuth'
 
 export const ADMIN_SESSION_COOKIE = 'allen_admin_session'
 const lifetimeSeconds = 7 * 24 * 60 * 60
@@ -26,7 +27,7 @@ async function currentTokenHash() {
 }
 
 export async function createAdminSession(githubId: string) {
-  if (!database || !githubId || githubId !== process.env.GITHUB_ADMIN_ID?.trim()) {
+  if (!database || !githubId || githubId !== ownerId()) {
     throw new Error('Cannot start owner session')
   }
   const token = randomBytes(32).toString('base64url')
@@ -42,7 +43,7 @@ export async function createAdminSession(githubId: string) {
 }
 
 export async function getAdminSession() {
-  const adminId = process.env.GITHUB_ADMIN_ID?.trim()
+  const adminId = ownerId()
   const hash = await currentTokenHash()
   if (!database || !adminId || !hash) return null
   const [session] = await database`

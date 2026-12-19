@@ -48,7 +48,12 @@ const eventLabels = {
 }
 
 const authErrors: Record<string, string> = {
-  configure: '请检查 GitHub 登录配置、回调地址和数据库连接。',
+  oauth: '请在 Vercel 生产环境配置 GITHUB_CLIENT_ID 和 GITHUB_CLIENT_SECRET 后重新部署。',
+  client: '请在 Vercel 生产环境配置 GITHUB_CLIENT_ID 后重新部署。',
+  secret: '请在 Vercel 生产环境配置 GITHUB_CLIENT_SECRET 后重新部署。',
+  owner: '请在 Vercel 生产环境将 GITHUB_ADMIN_ID 设为站长的 GitHub 数字 ID 后重新部署。',
+  domain: '请从博客正式域名进入工作台。',
+  callback: '请检查 GITHUB_CALLBACK_URL 是否与博客域名和 GitHub 回调路径一致。',
   storage: '会话保存失败，请检查数据库连接和建表状态。',
   state: '登录状态已过期，请重新登录。',
   github: '暂时无法连接 GitHub，请重试。',
@@ -121,7 +126,8 @@ export default function StudioDashboard() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
-    setAuthError(authErrors[params.get('error') || ''] || '')
+    const error = params.get('error') || ''
+    setAuthError(Object.hasOwn(authErrors, error) ? authErrors[error] : '')
 
     fetch('/api/auth/session', { cache: 'no-store' })
       .then((response) => {
