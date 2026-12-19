@@ -7,7 +7,7 @@ const withBundleAnalyzer = require('@next/bundle-analyzer')({
 // You might need to insert additional domains in script-src if you are using external services
 const ContentSecurityPolicy = `
   default-src 'self';
-  script-src 'self' 'unsafe-eval' 'unsafe-inline' giscus.app https://analytics.umami.is https://cloud.umami.is https://cdn.plot.ly https://cdn.jsdelivr.net;
+  script-src 'self' 'unsafe-eval' 'unsafe-inline' giscus.app https://analytics.umami.is https://cloud.umami.is https://static.cloudflareinsights.com https://cdn.plot.ly https://cdn.jsdelivr.net;
   style-src 'self' 'unsafe-inline';
   worker-src 'self' blob:;
   img-src * blob: data:;
@@ -68,13 +68,17 @@ module.exports = () => {
   return plugins.reduce((acc, next) => next(acc), {
     output,
     basePath,
+    compress: true,
+    poweredByHeader: false,
     reactStrictMode: true,
+    experimental: process.platform === 'win32' ? { cpus: 2 } : undefined,
     pageExtensions: ['ts', 'tsx', 'js', 'jsx', 'md', 'mdx'],
     eslint: {
       dirs: ['app', 'components', 'layouts', 'scripts'],
     },
     images: {
       formats: ['image/avif', 'image/webp'],
+      minimumCacheTTL: 31536000,
       remotePatterns: [
         {
           protocol: 'https',
@@ -88,6 +92,60 @@ module.exports = () => {
         {
           source: '/(.*)',
           headers: securityHeaders,
+        },
+        {
+          source: '/static/images/:path*',
+          headers: [
+            {
+              key: 'Cache-Control',
+              value: 'public, max-age=31536000, immutable',
+            },
+          ],
+        },
+        {
+          source: '/static/favicons/:path*',
+          headers: [
+            {
+              key: 'Cache-Control',
+              value: 'public, max-age=31536000, immutable',
+            },
+          ],
+        },
+        {
+          source: '/static/visualizations/:path*',
+          headers: [
+            {
+              key: 'Cache-Control',
+              value: 'public, max-age=86400, stale-while-revalidate=604800',
+            },
+          ],
+        },
+        {
+          source: '/static/html/:path*',
+          headers: [
+            {
+              key: 'Cache-Control',
+              value: 'public, max-age=86400, stale-while-revalidate=604800',
+            },
+          ],
+        },
+        {
+          source: '/search.json',
+          headers: [
+            {
+              key: 'Cache-Control',
+              value: 'public, max-age=3600, stale-while-revalidate=86400',
+            },
+          ],
+        },
+        {
+          source: '/feed.xml',
+          headers: [
+            {
+              key: 'Cache-Control',
+              value: 'public, max-age=3600, stale-while-revalidate=86400',
+            },
+          ],
         },
       ]
     },

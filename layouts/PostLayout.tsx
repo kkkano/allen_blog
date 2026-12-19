@@ -48,7 +48,8 @@ export default function PostLayout({ content, authorDetails, next, prev, childre
                   alt=""
                   width={80}
                   height={80}
-                  quality={95}
+                  sizes="40px"
+                  quality={85}
                 />
               )}
               {author.name}

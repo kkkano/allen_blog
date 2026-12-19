@@ -24,14 +24,36 @@ const getDocumentHeight = (doc: Document) => {
 }
 
 export default function IframeEmbed({ src, minHeight = 600, title }: IframeEmbedProps) {
+  const containerRef = useRef<HTMLDivElement>(null)
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(minHeight)
+  const [shouldLoad, setShouldLoad] = useState(false)
   const latestHeightRef = useRef(minHeight)
 
   useEffect(() => {
     latestHeightRef.current = minHeight
     setHeight(minHeight)
   }, [minHeight])
+
+  useEffect(() => {
+    if (shouldLoad) return
+    const node = containerRef.current
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setShouldLoad(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldLoad(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '400px 0px' }
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [shouldLoad])
 
   const setNextHeight = useCallback(
     (nextHeight: number) => {
@@ -58,6 +80,7 @@ export default function IframeEmbed({ src, minHeight = 600, title }: IframeEmbed
   }, [minHeight, setNextHeight])
 
   useEffect(() => {
+    if (!shouldLoad) return
     const onMessage = (event: MessageEvent) => {
       const iframe = iframeRef.current
       if (!iframe || event.source !== iframe.contentWindow) return
@@ -82,20 +105,29 @@ export default function IframeEmbed({ src, minHeight = 600, title }: IframeEmbed
 
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [setNextHeight])
+  }, [shouldLoad, setNextHeight])
 
   useEffect(() => {
+    if (!shouldLoad) return
     const iframe = iframeRef.current
     if (!iframe) return
 
     let resizeObserver: ResizeObserver | null = null
     let animationFrameId = 0
 
+    const scheduleAdjust = () => {
+      if (animationFrameId) return
+      animationFrameId = window.requestAnimationFrame(() => {
+        animationFrameId = 0
+        adjustHeight()
+      })
+    }
+
     const observeDocument = () => {
       try {
         const doc = iframe.contentDocument || iframe.contentWindow?.document
         if (!doc?.body || !doc.documentElement) return
-        resizeObserver = new ResizeObserver(() => adjustHeight())
+        resizeObserver = new ResizeObserver(scheduleAdjust)
         resizeObserver.observe(doc.body)
         resizeObserver.observe(doc.documentElement)
       } catch {
@@ -106,7 +138,7 @@ export default function IframeEmbed({ src, minHeight = 600, title }: IframeEmbed
     const onLoad = () => {
       adjustHeight()
       observeDocument()
-      animationFrameId = window.requestAnimationFrame(() => adjustHeight())
+      scheduleAdjust()
     }
 
     iframe.addEventListener('load', onLoad)
@@ -120,7 +152,7 @@ export default function IframeEmbed({ src, minHeight = 600, title }: IframeEmbed
         window.cancelAnimationFrame(animationFrameId)
       }
     }
-  }, [adjustHeight])
+  }, [shouldLoad, adjustHeight])
 
   const resolvedTitle =
     title ||
@@ -130,15 +162,28 @@ export default function IframeEmbed({ src, minHeight = 600, title }: IframeEmbed
       .replace(/-/g, ' ')
 
   return (
-    <iframe
-      ref={iframeRef}
-      src={src}
-      title={resolvedTitle}
-      width="100%"
-      height={height}
-      loading="lazy"
-      scrolling="no"
-      style={{ border: 'none', borderRadius: '12px', display: 'block', overflow: 'hidden' }}
-    />
+    <div ref={containerRef} style={{ minHeight: `${height}px` }}>
+      {shouldLoad ? (
+        <iframe
+          ref={iframeRef}
+          src={src}
+          title={resolvedTitle}
+          width="100%"
+          height={height}
+          loading="lazy"
+          scrolling="no"
+          style={{ border: 'none', borderRadius: '12px', display: 'block', overflow: 'hidden' }}
+        />
+      ) : (
+        <div
+          aria-label={`正在准备交互图表：${resolvedTitle}`}
+          style={{
+            height: `${height}px`,
+            borderRadius: '12px',
+            background: 'var(--faint)',
+          }}
+        />
+      )}
+    </div>
   )
 }

@@ -15,15 +15,33 @@ export default function Header() {
   const pathname = usePathname()
   const nav = useRef<HTMLElement>(null)
   const trail = useRef<HTMLSpanElement>(null)
+  const metricsRef = useRef<WeakMap<HTMLAnchorElement, { left: number; width: number }>>(
+    new WeakMap()
+  )
   const [signing, setSigning] = useState(true)
   const { enabled } = useMotion()
   const active = '/' + pathname.split('/')[1]
 
+  function measureLinks() {
+    const container = nav.current
+    if (!container) return
+    const next = new WeakMap<HTMLAnchorElement, { left: number; width: number }>()
+    container.querySelectorAll<HTMLAnchorElement>('a').forEach((link) => {
+      next.set(link, { left: link.offsetLeft, width: link.offsetWidth })
+    })
+    metricsRef.current = next
+  }
+
   function track(item?: HTMLAnchorElement) {
     const link = item || nav.current?.querySelector<HTMLAnchorElement>('[aria-current]')
     if (!trail.current || !link) return
-    trail.current.style.width = `${link.offsetWidth}px`
-    trail.current.style.transform = `translateX(${link.offsetLeft}px)`
+    let box = metricsRef.current.get(link)
+    if (!box) {
+      box = { left: link.offsetLeft, width: link.offsetWidth }
+      metricsRef.current.set(link, box)
+    }
+    trail.current.style.width = `${box.width}px`
+    trail.current.style.transform = `translateX(${box.left}px)`
   }
   useEffect(() => {
     let scrolled = window.scrollY > 24
@@ -35,15 +53,23 @@ export default function Header() {
         document.documentElement.classList.toggle('scrolled', next)
       }
     }
+    const syncLayout = () => {
+      measureLinks()
+      track()
+    }
     window.addEventListener('scroll', update, { passive: true })
-    const observer = new ResizeObserver(() => track())
+    const observer = new ResizeObserver(syncLayout)
     if (nav.current) observer.observe(nav.current)
+    void document.fonts?.ready.then(syncLayout)
     return () => {
       observer.disconnect()
       window.removeEventListener('scroll', update)
     }
   }, [])
-  useEffect(() => track(), [pathname])
+  useEffect(() => {
+    measureLinks()
+    track()
+  }, [pathname])
   return (
     <header id="mast">
       <div className="bar">

@@ -1,8 +1,7 @@
 import 'css/tailwind.css'
-import 'remark-github-blockquote-alert/alert.css'
 
 import 'css/afterglow.css'
-import { Analytics, AnalyticsConfig } from 'pliny/analytics'
+import UmamiAnalytics from '@/components/UmamiAnalytics'
 import Header from '@/components/Header'
 import { MotionProvider } from '@/components/Motion'
 import Search from '@/components/Search'
@@ -103,7 +102,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <div className="ambient-gradient" aria-hidden="true" />
         <ThemeProviders>
           <ActivityTracker />
-          <Analytics analyticsConfig={siteMetadata.analytics as AnalyticsConfig} />
+          <UmamiAnalytics umamiWebsiteId={siteMetadata.analytics?.umamiAnalytics?.umamiWebsiteId} />
           <MotionProvider>
             <Search>
               <a className="skip" href="#content">

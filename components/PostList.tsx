@@ -35,12 +35,19 @@ export function PostMeta({ post }: { post: Pick<Entry, 'date' | 'readingTime'> }
   )
 }
 
-export function PostTags({ tags }: { tags: string[] }) {
+export function PostTags({ tags, max }: { tags: string[]; max?: number }) {
+  const visible = typeof max === 'number' && tags.length > max ? tags.slice(0, max) : tags
+  const hiddenCount = tags.length - visible.length
   return (
     <div className="tags">
-      {tags.map((tag) => (
+      {visible.map((tag) => (
         <Tag text={tag} key={tag} />
       ))}
+      {hiddenCount > 0 && (
+        <span className="tag-more" aria-label={`其余 ${hiddenCount} 个标签`}>
+          +{hiddenCount}
+        </span>
+      )}
     </div>
   )
 }
@@ -54,12 +61,12 @@ export default function PostList({ posts }: { posts: Entry[] }) {
           <div className="entry-body">
             <PostMeta post={post} />
             <h3>
-              <Link className="post-link" href={`/${post.path}`}>
+              <Link className="post-link" href={`/${post.path}`} prefetch={false}>
                 {post.title}
               </Link>
             </h3>
             {post.summary && <p className="summary">{post.summary}</p>}
-            <PostTags tags={post.tags} />
+            <PostTags tags={post.tags} max={5} />
           </div>
         </article>
       ))}

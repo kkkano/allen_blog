@@ -1,6 +1,7 @@
 import { requireAdmin } from '@/lib/adminAuth'
 import { database } from '@/lib/db'
 import { isPlainObject, safeHttpUrl, isSameOrigin } from '@/lib/requestValidation'
+import { revalidatePath } from 'next/cache'
 import { NextResponse } from 'next/server'
 
 export const dynamic = 'force-dynamic'
@@ -176,6 +177,7 @@ export async function POST(request: Request) {
         visibility,
         created_at::text
     `
+    revalidatePath('/moments')
     return NextResponse.json({ moment }, { status: 201 })
   } catch {
     return NextResponse.json({ error: '保存失败，请稍后重试。' }, { status: 503 })
@@ -231,9 +233,11 @@ export async function PATCH(request: Request) {
         visibility,
         created_at::text
     `
-    return updated.length
-      ? NextResponse.json({ moment: updated[0] })
-      : NextResponse.json({ error: '这条片刻已经不存在。' }, { status: 404 })
+    if (!updated.length) {
+      return NextResponse.json({ error: '这条片刻已经不存在。' }, { status: 404 })
+    }
+    revalidatePath('/moments')
+    return NextResponse.json({ moment: updated[0] })
   } catch {
     return NextResponse.json({ error: '更新失败，请稍后重试。' }, { status: 503 })
   }
@@ -256,9 +260,11 @@ export async function DELETE(request: Request) {
       WHERE id = ${id}::uuid
       RETURNING id::text
     `
-    return deleted.length
-      ? NextResponse.json({ deleted: true })
-      : NextResponse.json({ error: '这条片刻已经不存在。' }, { status: 404 })
+    if (!deleted.length) {
+      return NextResponse.json({ error: '这条片刻已经不存在。' }, { status: 404 })
+    }
+    revalidatePath('/moments')
+    return NextResponse.json({ deleted: true })
   } catch {
     return NextResponse.json({ error: '删除失败，请稍后重试。' }, { status: 503 })
   }

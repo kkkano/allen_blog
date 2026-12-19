@@ -4069,6 +4069,26 @@ html:has(dialog[open]) {
   color: var(--accent);
 }
 
+@media (min-width: 1081px) {
+  .post-text .mdx-inline-toc,
+  .post-text .mdx-inline-toc + hr {
+    display: none;
+  }
+}
+
+.tags .tag-more {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--muted);
+  background: var(--faint);
+  border: 1px solid var(--line);
+}
+
 @media (max-width: 760px) {
   .intro h1 .flare {
     width: 0.36em;

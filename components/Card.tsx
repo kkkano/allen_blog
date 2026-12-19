@@ -8,7 +8,14 @@ export default function Card({ title, description, imgSrc, href }: (typeof proje
     <>
       {imgSrc && (
         <div className="cover">
-          <Image src={imgSrc} alt={title} width={800} height={450} />
+          <Image
+            src={imgSrc}
+            alt={title}
+            width={800}
+            height={450}
+            sizes="(max-width: 760px) calc(100vw - 44px), 392px"
+            quality={85}
+          />
         </div>
       )}
       <h2>

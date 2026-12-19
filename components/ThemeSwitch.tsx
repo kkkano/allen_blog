@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react'
 import { useTheme } from 'next-themes'
 import siteMetadata from '@/data/siteMetadata'
 import Icon from './Icon'
+import MenuPopover from './MenuPopover'
 import { useMotion } from './Motion'
 
 const modes = [
@@ -98,39 +98,40 @@ export default function ThemeSwitch() {
       })
   }
   return (
-    <Popover>
-      <PopoverButton aria-label="切换主题" title={`外观 · ${current.label}`} data-popup="themes">
-        <Icon name={current.icon} />
-      </PopoverButton>
-      <PopoverPanel className="popup" id="themes">
-        {({ close }) => (
-          <>
-            {modes.map((mode) => (
-              <button
-                type="button"
-                key={mode.value}
-                aria-pressed={current.value === mode.value}
-                data-mode={mode.value}
-                onClick={(event) => change(mode.value, event, close)}
-              >
-                <Icon name={mode.icon} size={17} />
-                {mode.label}
-                <Icon name="check" size={15} />
-              </button>
-            ))}
+    <MenuPopover
+      buttonLabel="切换主题"
+      buttonTitle={`外观 · ${current.label}`}
+      dataPopup="themes"
+      buttonContent={<Icon name={current.icon} />}
+      panelId="themes"
+    >
+      {({ close }) => (
+        <>
+          {modes.map((mode) => (
             <button
               type="button"
-              data-motion-toggle=""
-              aria-pressed={enabled}
-              disabled={reduced}
-              onClick={toggle}
+              key={mode.value}
+              aria-pressed={current.value === mode.value}
+              data-mode={mode.value}
+              onClick={(event) => change(mode.value, event, close)}
             >
-              <span>{reduced ? '跟随系统减弱动效' : '交互动效'}</span>
-              <i />
+              <Icon name={mode.icon} size={17} />
+              {mode.label}
+              <Icon name="check" size={15} />
             </button>
-          </>
-        )}
-      </PopoverPanel>
-    </Popover>
+          ))}
+          <button
+            type="button"
+            data-motion-toggle=""
+            aria-pressed={enabled}
+            disabled={reduced}
+            onClick={toggle}
+          >
+            <span>{reduced ? '跟随系统减弱动效' : '交互动效'}</span>
+            <i />
+          </button>
+        </>
+      )}
+    </MenuPopover>
   )
 }

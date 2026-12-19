@@ -5,7 +5,7 @@ import Image from 'next/image'
 
 type AttachmentType = 'film' | 'music' | 'book' | 'link'
 
-type Moment = {
+export type Moment = {
   id: string
   body: string
   attachment_type: 'film' | 'music' | 'book' | 'link' | null
@@ -32,12 +32,18 @@ function formatDate(value: string) {
   }).format(new Date(value))
 }
 
-export default function MomentsFeed() {
-  const [moments, setMoments] = useState<Moment[]>([])
-  const [loading, setLoading] = useState(true)
+export default function MomentsFeed({
+  initialMoments = null,
+}: {
+  initialMoments?: Moment[] | null
+}) {
+  const hasInitial = Array.isArray(initialMoments)
+  const [moments, setMoments] = useState<Moment[]>(hasInitial ? initialMoments : [])
+  const [loading, setLoading] = useState(!hasInitial)
   const [error, setError] = useState('')
 
   useEffect(() => {
+    if (hasInitial) return
     const controller = new AbortController()
     fetch('/api/moments', { signal: controller.signal })
       .then(async (response) => {
@@ -55,7 +61,7 @@ export default function MomentsFeed() {
       })
 
     return () => controller.abort()
-  }, [])
+  }, [hasInitial])
 
   return (
     <div className="moments-feed" aria-live="polite">

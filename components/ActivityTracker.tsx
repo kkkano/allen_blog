@@ -67,7 +67,19 @@ export default function ActivityTracker() {
       return
     }
 
-    recordEvent(visitorId, 'page_view', pathname)
+    let idleHandle: number | null = null
+    let timeoutHandle: number | null = null
+    const sendPageView = () => {
+      idleHandle = null
+      timeoutHandle = null
+      recordEvent(visitorId, 'page_view', pathname)
+    }
+
+    if (typeof window.requestIdleCallback === 'function') {
+      idleHandle = window.requestIdleCallback(sendPageView, { timeout: 2000 })
+    } else {
+      timeoutHandle = window.setTimeout(sendPageView, 120)
+    }
 
     let visibleSince = document.visibilityState === 'visible' ? Date.now() : null
     let visibleDuration = 0
@@ -113,10 +125,16 @@ export default function ActivityTracker() {
     }
 
     document.addEventListener('visibilitychange', onVisibilityChange)
-    document.addEventListener('click', onClick)
+    document.addEventListener('click', onClick, { passive: true })
     window.addEventListener('pagehide', sendDuration)
 
     return () => {
+      if (idleHandle !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleHandle)
+      }
+      if (timeoutHandle !== null) {
+        window.clearTimeout(timeoutHandle)
+      }
       sendDuration()
       document.removeEventListener('visibilitychange', onVisibilityChange)
       document.removeEventListener('click', onClick)

@@ -16,16 +16,26 @@ const MotionContext = createContext({ enabled: true, reduced: false, toggle: () 
 export const useMotion = () => useContext(MotionContext)
 const preference = 'allen-reduce-motion'
 
+let touchmarkTemplate: HTMLSpanElement | null = null
+
+function createTouchmark(): HTMLSpanElement {
+  if (!touchmarkTemplate) {
+    const tpl = document.createElement('span')
+    tpl.className = 'touchmark'
+    tpl.setAttribute('aria-hidden', 'true')
+    tpl.innerHTML = `<svg viewBox="0 0 64 48" fill="none"><path pathLength="1" d="M4 32Q29 16 56 17" stroke="var(--berry)" stroke-width="2.5" stroke-linecap="round"/><path fill="var(--mint)" d="M48 1Q49 9 57 10 49 11 48 19 47 11 39 10 47 9 48 1Z"/></svg>`
+    touchmarkTemplate = tpl
+  }
+  return touchmarkTemplate.cloneNode(true) as HTMLSpanElement
+}
+
 function flourish(event: PointerEvent) {
   const target = event.target
   if (event.button !== 0 || !(target instanceof Element) || !target.closest('a,button,summary'))
     return
-  const mark = document.createElement('span')
-  mark.className = 'touchmark'
-  mark.setAttribute('aria-hidden', 'true')
+  const mark = createTouchmark()
   mark.style.left = `${event.clientX}px`
   mark.style.top = `${event.clientY}px`
-  mark.innerHTML = `<svg viewBox="0 0 64 48" fill="none"><path pathLength="1" d="M4 32Q29 16 56 17" stroke="var(--berry)" stroke-width="2.5" stroke-linecap="round"/><path fill="var(--mint)" d="M48 1Q49 9 57 10 49 11 48 19 47 11 39 10 47 9 48 1Z"/></svg>`
   document.body.append(mark)
   mark
     .animate(
@@ -61,7 +71,7 @@ export function MotionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.dataset.motion = enabled ? 'on' : 'off'
     if (!enabled) return
-    document.addEventListener('pointerdown', flourish)
+    document.addEventListener('pointerdown', flourish, { passive: true })
     return () => document.removeEventListener('pointerdown', flourish)
   }, [enabled])
 

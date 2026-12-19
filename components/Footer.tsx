@@ -10,12 +10,9 @@ export default function Footer() {
           © {new Date().getFullYear()} {siteMetadata.author}
         </Link>
         <Socials />
-        <Link
-          className="footer-credit"
-          href="https://github.com/timlrx/tailwind-nextjs-starter-blog"
-        >
-          Tailwind Nextjs Theme
-        </Link>
+        <a className="footer-credit" href="/feed.xml">
+          RSS Feed
+        </a>
       </div>
     </footer>
   )

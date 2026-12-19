@@ -21,7 +21,8 @@ export default function AuthorLayout({ children, content }: Props) {
             className="avatar"
             width={270}
             height={270}
-            quality={95}
+            sizes="135px"
+            quality={85}
             priority
           />
         )}
