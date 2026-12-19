@@ -31,10 +31,10 @@ export function githubConfig(request: Request) {
   const local = hostname === '127.0.0.1' || hostname === 'localhost'
   if (!local && origin !== new URL(siteMetadata.siteUrl).origin) return { error: 'domain' } as const
   const configured = setting(process.env.GITHUB_CALLBACK_URL).replace(/\/$/, '')
-  const callback = callbackPaths.find(
-    (path) => !configured || configured === path || configured === origin + path
-  )
-  if (!callback) return { error: 'callback' } as const
+  // A stale or local override must never change the origin of the GitHub redirect.
+  const callback =
+    callbackPaths.find((path) => configured === path || configured === origin + path) ??
+    callbackPaths[0]
   return {
     clientId,
     clientSecret,
