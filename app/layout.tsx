@@ -65,39 +65,37 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const basePath = process.env.BASE_PATH || ''
+  const iconPath = `${basePath}/static/favicons`
 
   return (
     <html lang={siteMetadata.language} suppressHydrationWarning>
       <link
         rel="apple-touch-icon"
-        sizes="76x76"
-        href={`${basePath}/static/favicons/apple-touch-icon.png`}
+        sizes="180x180"
+        href={`${iconPath}/apple-touch-icon.png?v=cce12c4e`}
       />
       <link
         rel="icon"
         type="image/png"
         sizes="32x32"
-        href={`${basePath}/static/favicons/favicon-32x32.png`}
+        href={`${iconPath}/favicon-32x32.png?v=cce12c4e`}
       />
       <link
         rel="icon"
         type="image/png"
         sizes="16x16"
-        href={`${basePath}/static/favicons/favicon-16x16.png`}
+        href={`${iconPath}/favicon-16x16.png?v=cce12c4e`}
       />
       <link
         rel="icon"
-        href={`${basePath}/static/favicons/favicon.svg`}
+        href={`${iconPath}/favicon.svg?v=cce12c4e`}
         sizes="any"
         type="image/svg+xml"
       />
-      <link rel="manifest" href={`${basePath}/static/favicons/site.webmanifest`} />
-      <link
-        rel="mask-icon"
-        href={`${basePath}/static/favicons/safari-pinned-tab.svg`}
-        color="#5bbad5"
-      />
-      <meta name="msapplication-TileColor" content="#000000" />
+      <link rel="manifest" href={`${iconPath}/site.webmanifest?v=cce12c4e`} />
+      <link rel="mask-icon" href={`${iconPath}/safari-pinned-tab.svg?v=cce12c4e`} color="#10aaa6" />
+      <meta name="msapplication-TileImage" content={`${iconPath}/mstile-150x150.png?v=cce12c4e`} />
+      <meta name="msapplication-TileColor" content="#fffcfa" />
       <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fffcfa" />
       <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#201c28" />
       <link rel="alternate" type="application/rss+xml" href={`${basePath}/feed.xml`} />
