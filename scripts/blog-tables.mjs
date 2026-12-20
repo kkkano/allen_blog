@@ -48,6 +48,82 @@ export async function ensureBlogTables() {
     `
   }
 
+  // Upgrade legacy CHECK constraints on existing deployments so English-only moments are accepted
+  // and English fields enforce the same length limits as fresh migrations.
+  const checkConstraints = await sql`
+    SELECT conname, pg_get_constraintdef(oid) AS def
+    FROM pg_constraint
+    WHERE conrelid = 'public.moments'::regclass
+      AND contype = 'c'
+  `
+  const constraintStatements = []
+  let hasLocalizedContentCheck = false
+  let hasBodyEnLenCheck = false
+  let hasTitleEnLenCheck = false
+  let hasSubtitleEnLenCheck = false
+
+  for (const row of checkConstraints) {
+    const def = String(row.def || '')
+    const isContentCheck = def.includes('btrim(body)') && def.includes('attachment_title')
+    if (isContentCheck) {
+      if (def.includes('body_en')) {
+        hasLocalizedContentCheck = true
+      } else {
+        const quotedName = String(row.conname).replaceAll('"', '""')
+        constraintStatements.push(
+          `ALTER TABLE public.moments DROP CONSTRAINT IF EXISTS "${quotedName}"`
+        )
+      }
+    }
+    if (def.includes('char_length(body_en)')) hasBodyEnLenCheck = true
+    if (def.includes('char_length(attachment_title_en)')) hasTitleEnLenCheck = true
+    if (def.includes('char_length(attachment_subtitle_en)')) hasSubtitleEnLenCheck = true
+  }
+
+  if (!hasLocalizedContentCheck) {
+    constraintStatements.push(`
+      ALTER TABLE public.moments
+        ADD CONSTRAINT moments_content_present_check CHECK (
+          char_length(btrim(body)) > 0
+          OR char_length(btrim(COALESCE(body_en, ''))) > 0
+          OR char_length(btrim(COALESCE(attachment_title, ''))) > 0
+          OR char_length(btrim(COALESCE(attachment_title_en, ''))) > 0
+        )
+    `)
+  }
+  if (!hasBodyEnLenCheck) {
+    constraintStatements.push(`
+      ALTER TABLE public.moments
+        ADD CONSTRAINT moments_body_en_len_check CHECK (
+          body_en IS NULL OR char_length(body_en) <= 3000
+        )
+    `)
+  }
+  if (!hasTitleEnLenCheck) {
+    constraintStatements.push(`
+      ALTER TABLE public.moments
+        ADD CONSTRAINT moments_attachment_title_en_len_check CHECK (
+          attachment_title_en IS NULL OR char_length(attachment_title_en) <= 160
+        )
+    `)
+  }
+  if (!hasSubtitleEnLenCheck) {
+    constraintStatements.push(`
+      ALTER TABLE public.moments
+        ADD CONSTRAINT moments_attachment_subtitle_en_len_check CHECK (
+          attachment_subtitle_en IS NULL OR char_length(attachment_subtitle_en) <= 240
+        )
+    `)
+  }
+
+  if (constraintStatements.length > 0) {
+    await sql.transaction([
+      sql`SELECT pg_advisory_xact_lock(74480939)`,
+      sql`SET LOCAL search_path TO public`,
+      ...constraintStatements.map((statement) => sql.query(statement)),
+    ])
+  }
+
   // Verify the deployed schema without loading any private rows into the build.
   await sql.transaction(
     [

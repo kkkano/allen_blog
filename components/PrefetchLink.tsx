@@ -23,11 +23,11 @@ export default function PrefetchLink({
   ...rest
 }: PrefetchLinkProps) {
   const router = useRouter()
-  const prefetchedRef = useRef(false)
+  const prefetchedHrefRef = useRef<string | null>(null)
 
   const prefetch = useCallback(() => {
-    if (prefetchedRef.current) return
-    prefetchedRef.current = true
+    if (prefetchedHrefRef.current === href) return
+    prefetchedHrefRef.current = href
     void router.prefetch(href)
   }, [href, router])
 
@@ -36,7 +36,9 @@ export default function PrefetchLink({
       href={href}
       prefetch={false}
       onPointerEnter={(event) => {
-        prefetch()
+        if (event.pointerType === 'mouse') {
+          prefetch()
+        }
         onPointerEnter?.(event)
       }}
       onFocus={(event) => {
