@@ -27,6 +27,7 @@ public/sitemap.xml
 
 # search
 /public/search.json
+/public/search.en.json
 
 # misc
 .DS_Store
