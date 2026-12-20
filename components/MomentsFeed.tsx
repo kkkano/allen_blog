@@ -78,7 +78,9 @@ export default function MomentsFeed({
           <article className="moment-card" key={moment.id}>
             <div className="moment-date">
               <span aria-hidden="true" className="moment-marker" />
-              <time dateTime={moment.created_at}>{formatDate(moment.created_at, locale)}</time>
+              <time dateTime={moment.created_at}>
+                {formatDate(moment.created_at, displayLocale)}
+              </time>
             </div>
             <div className="moment-content">
               {getMomentText(moment.body, moment.body_en, displayLocale) && (
@@ -166,8 +168,9 @@ function getMomentText(
   englishText: string | null | undefined,
   locale: Locale
 ) {
-  if (locale === 'en' && englishText?.trim()) return englishText
-  return localizedText?.trim() || ''
+  const zh = localizedText?.trim() || ''
+  const en = englishText?.trim() || ''
+  return locale === 'en' ? en || zh : zh || en
 }
 
 function MomentMark({ type }: { type: AttachmentType }) {

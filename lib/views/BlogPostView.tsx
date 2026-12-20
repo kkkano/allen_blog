@@ -12,11 +12,7 @@ import PostBanner from '@/layouts/PostBanner'
 import type { Metadata } from 'next'
 import siteMetadata from '@/data/siteMetadata'
 import { notFound } from 'next/navigation'
-import {
-  getAuthorDetails,
-  getLocalizedPost,
-  getSortedLocalizedCorePosts,
-} from '@/lib/posts'
+import { getAuthorDetails, getLocalizedPost, getSortedLocalizedCorePosts } from '@/lib/posts'
 import { localizePath, type Locale } from '@/lib/i18n'
 
 const defaultLayout = 'PostLayout'

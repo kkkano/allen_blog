@@ -8,6 +8,13 @@ import {
 } from '@/lib/i18n'
 
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 365
+const BOT_USER_AGENT_PATTERN =
+  /bot|crawl|spider|slurp|mediapartners|facebookexternalhit|whatsapp|telegram|discord|slack|twitter|linkedin|embedly|quora link preview|pinterest|vkshare|w3c_validator|lighthouse|pagespeed|headlesschrome|archive\.org/i
+
+function isCrawlerRequest(request: NextRequest): boolean {
+  const ua = request.headers.get('user-agent')
+  return !ua || BOT_USER_AGENT_PATTERN.test(ua)
+}
 
 export function middleware(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl
@@ -42,9 +49,10 @@ export function middleware(request: NextRequest) {
     return NextResponse.next()
   }
 
-  // First-time English visitor with no locale cookie: redirect once to /en/* and remember preference.
+  // First-time English human visitor with no locale cookie: redirect once to /en/* and remember preference.
+  // Crawlers & link-preview bots stay on the requested URL so canonical Chinese pages remain indexable.
   const cookieLang = request.cookies.get(LOCALE_COOKIE)?.value
-  if (!isLocale(cookieLang)) {
+  if (!isLocale(cookieLang) && !isCrawlerRequest(request)) {
     const detected = detectLocaleFromSignals({
       acceptLanguage: request.headers.get('accept-language'),
       timezone: request.headers.get('x-vercel-ip-timezone'),
