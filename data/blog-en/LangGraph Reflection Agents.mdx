@@ -1,5 +1,5 @@
 ---
-title: 'LangGraph Reflection Agents: A Complete Guide from Theory to Practice'
+title: 'A Complete Guide to LangGraph Reflection Agents: From Theory to Practice'
 date: '2025-12-25'
 tags:
   - LangChain
@@ -9,16 +9,17 @@ tags:
   - LLM
 draft: false
 summary: >-
-  A deep dive into Reflection Agents in LangGraph, covering the three core
-  approaches—Basic Reflection, Reflexion, and LATS—along with a comparison to
-  ReAct. Includes complete code examples and hands-on guidance.
+  An in-depth look at Reflection Agents in LangGraph, covering three core
+  approaches—Basic Reflection, Reflexion, and LATS—plus a comparison with ReAct.
+  Includes complete code examples and a practical guide.
 authors:
   - allen
-sourceHash: e2559578b4326b2e
+sourceHash: 329c86b333838245
 ---
-## What Is Reflection, and Why Use It?
 
-The core idea behind Reflection Agents is to have the model "critique and rewrite itself after generating," using multiple rounds of iteration to push an answer from "usable" to "better."
+## What Is Reflection, and Why Should You Use It?
+
+The core idea behind Reflection Agents is to have the model critique and rewrite its own output after generation, using multiple iterations to move an answer from “usable” to “better.”
 
 <IframeEmbed
   src="/visualizations/langgraph-reflection-loop.html"
@@ -26,25 +27,25 @@ The core idea behind Reflection Agents is to have the model "critique and rewrit
   title="LangGraph Reflection Loop Visualizer"
 />
 
-Take a look at the visualization below first: each round adds token consumption and latency, but it usually buys you higher quality and a more stable reasoning chain.
+Take a look at the visualization below: each round adds token consumption and latency, but typically buys higher quality and a more stable reasoning chain.
 
 
 ## The Complete Guide to LangGraph Reflection Agents
 
-> **Teach AI to look before it leaps** — significantly improve LLM output quality through a self-reflection mechanism
+> **Teaching AI to “think before it acts”** — use self-reflection to significantly improve LLM output quality
 
 
 ## Introduction
 
-When working with LLMs, have you ever run into these problems?
+Have you ever run into these problems when using LLMs?
 
-- Output quality varies wildly from one generation to the next
-- Complex tasks easily go wrong, and the model can't correct itself
-- There's no mechanism for verifying the result
+- Output quality varies wildly
+- Complex tasks are error-prone and the model cannot correct itself
+- There is no verification mechanism for the generated output
 
-**Reflection Agents** are exactly the key technique for solving these problems. They give LLMs the ability to "examine themselves," iteratively improving output quality.
+**Reflection Agents** are a key technique for solving these problems. They give LLMs the ability to “examine themselves” and improve output quality through iteration.
 
-This article draws on the official LangGraph documentation [<sup>1</sup>](https://langchain-ai.github.io/langgraph/) and the LangChain blog [<sup>2</sup>](https://blog.langchain.com/reflection-agents/) to systematically lay out the core concepts and implementation approaches of Reflection Agents.
+This article draws on the official LangGraph documentation [<sup>1</sup>](https://langchain-ai.github.io/langgraph/) and the LangChain blog [<sup>2</sup>](https://blog.langchain.com/reflection-agents/) to provide a systematic overview of the core concepts and implementation methods of Reflection Agents.
 
 ---
 
@@ -53,56 +54,57 @@ This article draws on the official LangGraph documentation [<sup>1</sup>](https:
 
 ### Core Idea
 
-Reflection Agents are inspired by **dual-process theory** from cognitive psychology:
+Reflection Agents are inspired by the **dual-system theory** in cognitive psychology:
 
-<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-1.svg" alt="LangGraph Reflection Diagram 1" loading="lazy" decoding="async" />
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-zh-1.svg" alt="LangGraph Reflection flow diagram 1" loading="lazy" decoding="async" />
 
-| System       | Characteristics                              | Corresponding stage    |
-| :----------- | :------------------------------------------- | :--------------------- |
-| **System 1** | Fast, intuitive, automatic                   | Initial generation     |
-| **System 2** | Slow, analytical, deliberate                 | Reflection and revision |
+| System       | Characteristics                  | Corresponding Stage     |
+| :----------- | :------------------------------- | :---------------------- |
+| **System 1** | Fast, intuitive, automatic       | Initial generation      |
+| **System 2** | Slow, analytical, deliberate     | Reflection and revision |
 
-### Core Trade-offs
+### Key Trade-off
 
-> 💡 **The essence**: trading extra compute time for higher output quality
+> 💡 **The essence**: trade extra compute time for higher output quality
 
-| Advantages                              | Costs                        |
-| :-------------------------------------- | :--------------------------- |
-| ✅ Significantly better output quality  | ⏱️ Increased response latency |
-| ✅ Lower error rate                     | 💰 Higher token consumption   |
-| ✅ Well suited to complex reasoning     | 🔄 Requires multiple rounds   |
+| Benefits                              | Costs                         |
+| :------------------------------------ | :---------------------------- |
+| ✅ Significantly better output quality | ⏱️ Higher response latency    |
+| ✅ Lower error rate                    | 💰 Higher token consumption   |
+| ✅ Well suited to complex reasoning    | 🔄 Requires multiple rounds   |
 
-**Where it fits**: non-real-time tasks where quality comes first — content creation, code generation, complex analysis, and so on.
-
----
-
-## A Detailed Look at Three Reflection Techniques
-
-LangGraph provides three Reflection implementations, ranging from simple to complex:
-
-| Technique | Complexity | Core Characteristics | Use Cases |
-| :--- | :--- | :--- | :--- |
-| **Basic Reflection** | ⭐ | Simple generate-reflect loop | Rapid prototyping, simple tasks |
-| **Reflexion** | ⭐⭐ | Reflection with external tool validation | Tasks requiring factual accuracy |
-| **LATS** | ⭐⭐⭐ | Tree search + reflection + backtracking | Complex reasoning with high accuracy requirements |
+**When to use**: non-real-time tasks where quality comes first, such as content creation, code generation, and complex analysis.
 
 ---
 
-### 1️⃣ Basic Reflection (The Basics)
+
+## A Deep Dive into Three Reflection Techniques
+
+LangGraph offers three Reflection implementations, ordered from simple to advanced:
+
+| Technique             | Complexity | Core Characteristics              | Best For                              |
+| :-------------------- | :--------- | :-------------------------------- | :------------------------------------ |
+| **Basic Reflection**  | ⭐         | Simple generate-reflect loop      | Rapid prototyping, simple tasks       |
+| **Reflexion**         | ⭐⭐       | Reflection backed by external tools | Tasks that require factual accuracy |
+| **LATS**              | ⭐⭐⭐     | Tree search + reflection + backtracking | High-accuracy complex reasoning |
+
+---
+
+### 1️⃣ Basic Reflection
 
 #### How It Works
 
-The simplest reflection pattern: **Generate → Reflect → Improve → Loop**
+The simplest reflection pattern: **Generate → Reflect → Revise → Repeat**
 
-<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-2.svg" alt="LangGraph Reflection Diagram 2" loading="lazy" decoding="async" />
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-zh-2.svg" alt="LangGraph Reflection flow diagram 2" loading="lazy" decoding="async" />
 
 #### Core Characteristics
 
-| Pros | Cons |
-| :--- | :--- |
+| Pros                                      | Cons                                          |
+| :---------------------------------------- | :-------------------------------------------- |
 | ✅ Simple to implement and easy to understand | ❌ Reflection has no external grounding and may be subjective |
-| ✅ Multiple rounds of improvement | ❌ May fall into a "self-satisfaction" bias |
-| ✅ Can reflect using different roles | ❌ Cannot verify output correctness |
+| ✅ Multiple opportunities for improvement | ❌ Can fall into “feels good enough” self-assessment |
+| ✅ Different roles can be used for reflection | ❌ Cannot verify whether the output is correct |
 
 #### LangGraph Implementation
 
@@ -209,30 +211,30 @@ for i, msg in enumerate(result["messages"]):
     print(msg.content[:200] + "..." if len(msg.content) > 200 else msg.content)
 ```
 
-> 💡 **Key Tip**: Wrapping the reflection result as a `HumanMessage` instead of an `AIMessage` makes the LLM pay more attention to that feedback, because models are generally more sensitive to "user input".
+> 💡 **Key trick**: Wrap the reflection as a `HumanMessage` rather than an `AIMessage`. This makes the LLM take the feedback more seriously, since models are usually more sensitive to “user input.”
 
 ---
 
-### 2️⃣ Reflexion (Verified Reflection)
+### 2️⃣ Reflexion (Reflection with Verification)
 
 #### Paper Background
 
 > 📄 **Paper**: Reflexion: Language Agents with Verbal Reinforcement Learning [<sup>3</sup>](https://arxiv.org/abs/2303.11366)
 
-Reflexion builds on Basic Reflection by adding **external tool validation**, so reflection is grounded in evidence.
+Reflexion builds on Basic Reflection by adding **external tool verification**, giving reflection concrete evidence to work from.
 
 #### How It Works
 
-<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-3.svg" alt="LangGraph Reflection Diagram 3" loading="lazy" decoding="async" />
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-zh-3.svg" alt="LangGraph Reflection flow diagram 3" loading="lazy" decoding="async" />
 
 #### Differences from Basic Reflection
 
-| Dimension | Basic Reflection | Reflexion |
-| :--- | :--- | :--- |
-| **Basis for Reflection** | LLM self-evaluation | External tool validation results |
-| **Reliability** | May be subjective | Backed by evidence |
-| **Use Cases** | Creative tasks | Tasks with high factual accuracy requirements |
-| **Complexity** | Low | Medium |
+| Dimension      | Basic Reflection                         | Reflexion                               |
+| :------------- | :--------------------------------------- | :-------------------------------------- |
+| **Basis for reflection** | LLM self-evaluation             | External tool verification results      |
+| **Reliability** | Potentially subjective                  | Backed by evidence                      |
+| **Best for**   | Creative tasks                          | Tasks with strict factual accuracy requirements |
+| **Complexity** | Low                                     | Medium                                  |
 
 #### LangGraph Implementation
 
@@ -322,19 +324,19 @@ graph = graph_builder.compile()
 
 #### Key Advantages
 
-| Advantage | Description |
-| :--- | :--- |
-| ✅ External data supports reflection | It is no longer "talking to itself" |
-| ✅ Can produce citations/sources | Increases credibility |
-| ✅ Improvements are more reliable | Based on facts, not guesswork |
+| Advantage                         | Explanation                           |
+| :-------------------------------- | :------------------------------------ |
+| ✅ Reflection grounded in external data | No longer just talking to itself      |
+| ✅ Can produce citations/sources   | Improves credibility                  |
+| ✅ More reliable revisions         | Based on facts rather than guesswork  |
 
 #### Limitations
 
-| Limitation | Description |
-| :--- | :--- |
-| ❌ Single-path execution | Early errors can affect later steps |
-| ❌ No backtracking mechanism | Cannot undo incorrect decisions |
-| ❌ Depends on tool quality | Inaccurate tools affect results |
+| Limitation              | Explanation                          |
+| :---------------------- | :----------------------------------- |
+| ❌ Single-path execution | Early errors can affect later steps   |
+| ❌ No backtracking mechanism | Cannot undo bad decisions          |
+| ❌ Depends on tool quality | Inaccurate tools can degrade results |
 
 ---
 
@@ -344,31 +346,31 @@ graph = graph_builder.compile()
 
 > 📄 **Paper**: Language Agent Tree Search Unifies Reasoning Acting and Planning in Language Models [<sup>4</sup>](https://arxiv.org/abs/2310.04406)
 
-LATS is currently the most powerful Reflection technique, combining **Monte Carlo Tree Search (MCTS)**, **reflection**, and **backtracking**.
+LATS is the most powerful Reflection technique available today, combining **Monte Carlo tree search (MCTS)**, **reflection**, and **backtracking**.
 
 #### How It Works
 
-<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-4.svg" alt="LangGraph Reflection Diagram 4" loading="lazy" decoding="async" />
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-zh-4.svg" alt="LangGraph Reflection flow diagram 4" loading="lazy" decoding="async" />
 
 #### The Five Core Steps of LATS
 
-| Step | Name | Description |
-| :--- | :--- | :--- |
-| 1️⃣ | **Select** | Use the UCT formula to select the most promising node |
-| 2️⃣ | **Expand** | Generate multiple candidate actions from the selected node |
-| 3️⃣ | **Simulate** | Execute the action and obtain results |
-| 4️⃣ | **Reflect** | Reflect on and score the results |
-| 5️⃣ | **Backpropagate** | Propagate scores back to update the entire tree |
+| Step | Name              | Description                                    |
+| :--- | :---------------- | :--------------------------------------------- |
+| 1️⃣   | **Select**        | Use the UCT formula to select the most promising node |
+| 2️⃣   | **Expand**        | Generate multiple candidate actions from the selected node |
+| 3️⃣   | **Simulate**      | Execute the action and observe the result      |
+| 4️⃣   | **Reflect**       | Reflect on and score the result                |
+| 5️⃣   | **Backpropagate** | Propagate the score back to update the whole tree |
 
 #### Comprehensive Comparison with Other Methods
 
-| Method | Reasoning | Planning | Reflection | Search | Backtracking |
-| :--- | :--: | :--: | :--: | :--: | :--: |
-| **ReAct** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Reflexion** | ✅ | ❌ | ✅ | ❌ | ❌ |
-| **Tree of Thoughts** | ✅ | ✅ | ❌ | ✅ | ❌ |
-| **Plan-and-Execute** | ✅ | ✅ | ❌ | ❌ | ❌ |
-| **LATS** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Method               | Reasoning | Planning | Reflection | Search | Backtracking |
+| :------------------- | :-------: | :------: | :--------: | :----: | :----------: |
+| **ReAct**            |  ✅       |  ❌      |  ❌        |  ❌    |  ❌          |
+| **Reflexion**        |  ✅       |  ❌      |  ✅        |  ❌    |  ❌          |
+| **Tree of Thoughts** |  ✅       |  ✅      |  ❌        |  ✅    |  ❌          |
+| **Plan-and-Execute** |  ✅       |  ✅      |  ❌        |  ❌    |  ❌          |
+| **LATS**             |  ✅       |  ✅      |  ✅        |  ✅    |  ✅          |
 
 #### LangGraph Implementation
 
@@ -520,84 +522,84 @@ graph = graph_builder.compile()
 
 #### When to Use LATS
 
-| Scenario | Reason |
-| :--- | :--- |
-| 🧑‍💻 **Code Generation** | Can be verified with test cases and supports backtracking to correct errors |
-| 🔢 **Mathematical Reasoning** | Can verify answer correctness and explore multiple solution paths |
-| 🧩 **Complex Planning** | Requires multi-step reasoning and allows trial and error |
-| 🎯 **High-Accuracy Tasks** | Extremely high quality requirements justify more compute |
+| Scenario                         | Why                                                    |
+| :------------------------------- | :----------------------------------------------------- |
+| 🧑‍💻 **Code generation**           | Can be verified with test cases and supports backtracking corrections |
+| 🔢 **Mathematical reasoning**     | Answers can be verified, and multiple solution paths can be explored |
+| 🧩 **Complex planning**           | Requires multi-step reasoning and tolerates trial and error |
+| 🎯 **High-accuracy tasks**        | Extremely high quality bar; worth spending more compute |
 
 ---
 
 ## ReAct vs Reflection vs Reflexion
 
-These three concepts are easy to confuse, so let’s clarify their differences once and for all:
+These three concepts are easy to confuse, so let's clarify their differences thoroughly:
 
-### One-sentence distinction
+### One-Sentence Distinction
 
-| Method         | One-sentence description                                      |
+| Method         | One-Sentence Description                                      |
 | :------------- | :------------------------------------------------------------ |
-| **ReAct**      | Think and act as you go; use tools to complete the task       |
-| **Reflection** | Finish, then revisit and revise; self-critique to improve     |
-| **Reflexion**  | Finish, check evidence, and revise; validate with tools first |
+| **ReAct**      | Think while acting, using tools to complete tasks             |
+| **Reflection** | Review and revise after generating, improving via self-critique |
+| **Reflexion**  | Revise after checking evidence, improving via tool verification |
 
-### Detailed comparison
+### Detailed Comparison
 
-| Dimension               | ReAct                             | Reflection                         | Reflexion                            |
-| :---------------------- | :-------------------------------- | :--------------------------------- | :----------------------------------- |
-| **Purpose**             | Complete the task                 | Improve output quality             | Improve quality + verify accuracy    |
-| **Core actions**        | Think → Act → Observe             | Generate → Reflect → Improve       | Generate → Verify → Revise           |
-| **Tool use**            | ✅ Required                       | ❌ Not used                        | ✅ Required                          |
-| **External validation** | ✅ Observation via tools          | ❌ Self-critique only              | ✅ Validation via tools              |
-| **Revise output**       | ❌ Only moves forward             | ✅ Iterative improvement           | ✅ Iterative improvement             |
-| **Typical loop**        | Think→Act→Observe                 | Generate→Reflect→Improve           | Generate→Verify→Revise               |
+| Dimension              | ReAct                     | Reflection                 | Reflexion                  |
+| :--------------------- | :------------------------ | :------------------------- | :------------------------- |
+| **Purpose**            | Complete tasks            | Improve output quality     | Improve quality + verify accuracy |
+| **Core Actions**       | Think → Act → Observe     | Generate → Reflect → Improve | Generate → Verify → Revise |
+| **Tool Usage**         | ✅ Required               | ❌ Not used                | ✅ Required                |
+| **External Validation** | ✅ Via tool observations  | ❌ Self-critique only      | ✅ Via tool verification   |
+| **Output Revision**    | ❌ Forward only           | ✅ Iterative improvement   | ✅ Iterative improvement   |
+| **Typical Loop**       | Think→Act→Observe         | Generate→Reflect→Improve   | Generate→Verify→Revise     |
 
-### Flow comparison diagram
+### Process Comparison Diagram
 
-<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-5.svg" alt="LangGraph Reflection Diagram 5" loading="lazy" decoding="async" />
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-zh-5.svg" alt="LangGraph Reflection Flowchart 5" loading="lazy" decoding="async" />
 
-### Everyday analogy
+### Everyday Analogies
 
-| Method         | Analogy                                                               |
-| :------------- | :-------------------------------------------------------------------- |
-| **ReAct**      | 🚗 Driving while checking the navigation and adjusting to traffic     |
-| **Reflection** | 📝 Reviewing and revising your essay yourself after writing it        |
-| **Reflexion**  | 📚 Checking sources to verify facts, then revising your essay         |
+| Method         | Analogy                                           |
+| :------------- | :------------------------------------------------ |
+| **ReAct**      | 🚗 Following navigation while driving and adjusting to road conditions |
+| **Reflection** | 📝 Checking and revising your own essay after writing it |
+| **Reflexion**  | 📚 Checking sources and verifying facts before revising your essay |
 
-### Relationship summary
+### Relationship Summary
 
 ```
-Reflexion = Reflection + ReAct 的工具验证能力
+Reflexion = Reflection + ReAct's tool verification capability
 ```
 
-### Selection guide
+### Selection Guide
 
-| Scenario                                     | Recommended approach |
-| :------------------------------------------- | :------------------- |
-| Need to call APIs or search for information  | ReAct                |
-| Creative writing, content optimization       | Reflection           |
-| Content generation requiring factual accuracy | Reflexion           |
-| Complex reasoning, code generation           | LATS                 |
+| Scenario                                   | Recommended Approach |
+| :----------------------------------------- | :------------------- |
+| Need to call APIs or search for information | ReAct                |
+| Creative writing or content optimization   | Reflection           |
+| Content generation requiring factual accuracy | Reflexion         |
+| Complex reasoning or code generation       | LATS                 |
 
 ---
 
 
-## Combining the three
+## Combining the Three
 
-In practice, these three techniques can be combined in a modular way so each can play to its strengths:
+In practice, these three techniques can be combined in a modular way to leverage their respective strengths:
 
-### Combination patterns
+### Combination Patterns
 
-| Combination                  | Advantages                                      | Use cases                           |
-| :--------------------------- | :---------------------------------------------- | :---------------------------------- |
-| **ReAct + Reflection**       | Reflect after execution to improve strategy     | Complex multi-step tasks            |
-| **Reflection + Reflexion**   | Self-reflect first, then verify                 | High-quality content generation     |
-| **All three combined**       | Most comprehensive capabilities                 | Scenarios with high accuracy needs  |
-| **LATS**                     | All combined + tree search + backtracking       | Code/math reasoning                 |
+| Combination                | Advantage                                      | Use Case                        |
+| :------------------------- | :--------------------------------------------- | :------------------------------ |
+| **ReAct + Reflection**     | Reflect after execution to improve strategy    | Complex multi-step tasks        |
+| **Reflection + Reflexion** | Self-reflection first, then verification       | High-quality content generation |
+| **All Three Combined**     | Most comprehensive capabilities                | Scenarios requiring high accuracy |
+| **LATS**                   | All three + tree search + backtracking         | Code/math reasoning             |
 
-### Example combined architecture
+### Example Combined Architecture
 
-<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-6.svg" alt="LangGraph Reflection Diagram 6" loading="lazy" decoding="async" />
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-zh-6.svg" alt="LangGraph Reflection Flowchart 6" loading="lazy" decoding="async" />
 
 ---
 
@@ -608,24 +610,24 @@ In practice, these three techniques can be combined in a modular way so each can
 
 In LangChain v0.1, `AgentExecutor` was the primary way to run agents. In v0.3, however, the official recommendation is to use **LangGraph** to build more flexible agents.
 
-> ⚠️ **Note**: `AgentExecutor` is now marked as **legacy**. For new projects, use LangGraph directly.
+> ⚠️ **Note**: `AgentExecutor` is now marked as **legacy**. New projects should use LangGraph directly.
 
-### Key differences
+### Key Differences
 
-| Aspect                   | AgentExecutor            | LangGraph                          |
-| :----------------------- | :----------------------- | :--------------------------------- |
-| **Intermediate state**   | 🔒 Hidden internally     | 👁️ Explicit and inspectable        |
-| **Control flow**         | 📦 Fixed loop pattern    | 🎨 Custom nodes and edges          |
-| **Pause/resume**         | ❌ Not supported         | ✅ Checkpoint support              |
-| **Human intervention**   | 😰 Difficult             | ✅ Native Interrupt support        |
-| **Customization**        | 🔧 Requires rewriting lots of code | ✅ Simply add nodes/edges |
-| **Debugging difficulty** | 😰 Black box, hard to debug | ✅ Visual flow diagram          |
+| Aspect                  | AgentExecutor               | LangGraph                    |
+| :---------------------- | :-------------------------- | :--------------------------- |
+| **Intermediate State**  | 🔒 Hidden internally        | 👁️ Explicitly inspectable    |
+| **Control Flow**        | 📦 Fixed loop pattern       | 🎨 Custom nodes and edges    |
+| **Pause/Resume**        | ❌ Not supported            | ✅ Checkpoint support        |
+| **Human-in-the-Loop**   | 😰 Difficult                | ✅ Native Interrupt support  |
+| **Custom Extensions**   | 🔧 Requires rewriting a lot of code | ✅ Easily add nodes/edges |
+| **Debugging Difficulty** | 😰 Black box, hard to debug | ✅ Visualizable flow graph  |
 
-### Why choose LangGraph?
+### Why Choose LangGraph?
 
-<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-7.svg" alt="LangGraph Reflection Diagram 7" loading="lazy" decoding="async" />
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-zh-7.svg" alt="LangGraph Reflection Flowchart 7" loading="lazy" decoding="async" />
 
-### LangGraph human-in-the-loop example
+### LangGraph Human-in-the-Loop Example
 
 ```python
 from langgraph.graph import StateGraph, START, END
@@ -656,27 +658,27 @@ result = graph.invoke(None, config)  # 传入 None 继续执行
 
 ### LangSmith vs LangGraph
 
-| Tool          | Role          | Features                                      |
-| :------------ | :------------ | :-------------------------------------------- |
-| **LangSmith** | Observability | Trace calls, inspect logs, debug              |
-| **LangGraph** | Controllability | Custom flows, state management, human intervention |
+| Tool           | Purpose          | Characteristics                                      |
+| :------------- | :--------------- | :--------------------------------------------------- |
+| **LangSmith**  | Observability    | Trace calls, inspect logs, and debug                 |
+| **LangGraph**  | Controllability  | Custom workflows, state management, and human-in-the-loop |
 
-> 💡 **Tip**: They work best together. LangSmith helps you "see clearly" what happened, while LangGraph helps you "control" where the flow goes.
+> 💡 **Recommendation**: They work best together. LangSmith helps you "see" what happened, while LangGraph helps you "control" where the workflow goes.
 
 ---
 
 
-## Full walkthrough: Tweet optimization agent
+## Full Walkthrough: Tweet Optimization Agent
 
-Let’s tie all the concepts together with a complete example: building an agent that can improve its own tweets.
+Let's use a complete example to tie all the concepts together: building a tweet generation agent that can improve itself.
 
-### Requirements analysis
+### Requirements Analysis
 
 - Input: a tweet draft or topic provided by the user
-- Output: a high-quality tweet after multiple rounds of optimization
-- Features: automatic reflection, iterative improvement, controllable iteration count
+- Output: a high-quality tweet refined over multiple iterations
+- Features: automatic reflection, iterative improvement, and controllable iteration count
 
-### Full code
+### Complete Code
 
 ```python
 """
@@ -899,11 +901,11 @@ if __name__ == "__main__":
     show_iteration_history(topic)
 ```
 
-### Execution flow diagram
+### Execution Flow Diagram
 
-<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-8.svg" alt="LangGraph Reflection Diagram 8" loading="lazy" decoding="async" />
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-zh-8.svg" alt="LangGraph Reflection Flowchart 8" loading="lazy" decoding="async" />
 
-### Example output
+### Example Run Output
 
 ```
 ==================================================
@@ -940,36 +942,36 @@ LangChain 让你：
 ---
 
 
-## Learning resources and roadmap
+## Learning Resources and Path
 
-### Official resources
+### Official Resources
 
-| Resource           | Link                                                                                                         | Description                  |
-| :----------------- | :----------------------------------------------------------------------------------------------------------- | :--------------------------- |
-| LangGraph docs     | LangGraph [<sup>1</sup>](https://langchain-ai.github.io/langgraph/)                                          | Most authoritative reference |
-| Reflection tutorial | Reflection Tutorial [<sup>5</sup>](https://langchain-ai.github.io/langgraph/tutorials/reflection/reflection/) | Official tutorial            |
-| Reflexion tutorial | Reflexion Tutorial [<sup>3</sup>](https://langchain-ai.github.io/langgraph/tutorials/reflexion/reflexion/)    | With tool-based verification |
-| LATS tutorial      | LATS Tutorial [<sup>4</sup>](https://langchain-ai.github.io/langgraph/tutorials/lats/lats/)                  | Tree-search implementation   |
-| LangChain blog     | Reflection Agents [<sup>2</sup>](https://blog.langchain.com/reflection-agents/)                              | Concept introduction         |
+| Resource                | Link                                                                                                          | Description                    |
+| :---------------------- | :------------------------------------------------------------------------------------------------------------ | :----------------------------- |
+| LangGraph Documentation | LangGraph [<sup>1</sup>](https://langchain-ai.github.io/langgraph/)                                           | Most authoritative reference   |
+| Reflection Tutorial     | Reflection Tutorial [<sup>5</sup>](https://langchain-ai.github.io/langgraph/tutorials/reflection/reflection/) | Official tutorial              |
+| Reflexion Tutorial      | Reflexion Tutorial [<sup>3</sup>](https://langchain-ai.github.io/langgraph/tutorials/reflexion/reflexion/)    | With tool verification         |
+| LATS Tutorial           | LATS Tutorial [<sup>4</sup>](https://langchain-ai.github.io/langgraph/tutorials/lats/lats/)                   | Tree search implementation     |
+| LangChain Blog          | Reflection Agents [<sup>2</sup>](https://blog.langchain.com/reflection-agents/)                               | Concept overview               |
 
-### Recommended learning path
+### Recommended Learning Path
 
-<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-9.svg" alt="LangGraph Reflection Diagram 9" loading="lazy" decoding="async" />
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-zh-9.svg" alt="LangGraph Reflection Flowchart 9" loading="lazy" decoding="async" />
 
-| Stage         | Content                                              | Estimated time |
-| :------------ | :--------------------------------------------------- | :------------- |
-| 1️⃣ Basics     | LangChain core components (LLM, Prompt, Chain)       | 1-2 days       |
-| 2️⃣ Agent      | ReAct, tool use, agent architecture                  | 2-3 days       |
-| 3️⃣ LangGraph  | State graphs, nodes, edges, conditional routing      | 2-3 days       |
-| 4️⃣ Reflection | Basic → Reflexion → LATS                             | 3-5 days       |
-| 5️⃣ Advanced   | RAG + Agent, multi-agent, deployment                 | Ongoing        |
+| Stage          | Content                                           | Estimated Time |
+| :------------- | :------------------------------------------------ | :------------- |
+| 1️⃣ Fundamentals | LangChain core components (LLM, Prompt, Chain)    | 1-2 days       |
+| 2️⃣ Agent        | ReAct, tool use, and agent architecture           | 2-3 days       |
+| 3️⃣ LangGraph    | State graphs, nodes, edges, and conditional routing | 2-3 days     |
+| 4️⃣ Reflection   | Basic → Reflexion → LATS                          | 3-5 days       |
+| 5️⃣ Advanced     | RAG + Agent, multi-agent systems, and deployment  | Ongoing        |
 
 ---
 
 
 ## Summary
 
-### Key takeaways
+### Key Takeaways
 
 1. **The essence of Reflection**: trade extra computation for higher-quality output
 2. **Three techniques**:
@@ -977,23 +979,24 @@ LangChain 让你：
    - Reflexion: reflection with tool-based verification
    - LATS: tree search + reflection + backtracking
 3. **Difference from ReAct**: ReAct completes tasks, while Reflection improves quality
-4. **LangGraph advantages**: explicit state, customizable flows, human intervention
+4. **LangGraph advantages**: explicit state, custom workflows, and human-in-the-loop
 
-### Technique selection cheat sheet
+### Technology Selection Cheat Sheet
 
-| Need                                       | Recommended technique |
-| :----------------------------------------- | :-------------------- |
-| Quick prototyping, simple tasks            | Basic Reflection      |
-| Factual accuracy required                  | Reflexion             |
-| High accuracy, complex reasoning           | LATS                  |
-| Information gathering, API calls           | ReAct                 |
-| Creative content generation                | Reflection            |
+| Need                              | Recommended Technique |
+| :-------------------------------- | :-------------------- |
+| Rapid prototyping or simple tasks | Basic Reflection      |
+| Factual accuracy required         | Reflexion             |
+| High accuracy or complex reasoning | LATS                 |
+| Information gathering or API calls | ReAct                |
+| Creative content generation       | Reflection            |
 
-### Final advice
+### Final Advice
 
-> 💡 **Practice is the best teacher**: start with Basic Reflection and gradually try more complex techniques. Each technique has its own use cases; there is no silver bullet.
+> 💡 **Practice is the best teacher**: start with Basic Reflection, then gradually try more complex techniques. Each technique has its own use cases; there is no silver bullet.
 
 ---
+
 
 ## References
 
@@ -1005,6 +1008,6 @@ LangChain 让你：
 
 ---
 
-_This article is based on the official LangGraph documentation. If there are any updates, please refer to the official documentation._
+_This article is based on the official LangGraph documentation. If there are updates, please refer to the official documentation._
 
 _Last updated: 2025-12-25_
