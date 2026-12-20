@@ -14,9 +14,12 @@ type EventFilter = 'all' | EventType
 type Moment = {
   id: string
   body: string
+  body_en: string | null
   attachment_type: AttachmentType | null
   attachment_title: string | null
+  attachment_title_en: string | null
   attachment_subtitle: string | null
+  attachment_subtitle_en: string | null
   attachment_url: string | null
   attachment_image_url: string | null
   visibility: Visibility
@@ -695,10 +698,13 @@ function MomentComposer({
   onError: (message: string) => void
 }) {
   const [body, setBody] = useState('')
+  const [bodyEn, setBodyEn] = useState('')
   const [withAttachment, setWithAttachment] = useState(false)
   const [type, setType] = useState<AttachmentType>('link')
   const [title, setTitle] = useState('')
+  const [titleEn, setTitleEn] = useState('')
   const [subtitle, setSubtitle] = useState('')
+  const [subtitleEn, setSubtitleEn] = useState('')
   const [url, setUrl] = useState('')
   const [imageUrl, setImageUrl] = useState('')
   const [previewImgError, setPreviewImgError] = useState(false)
@@ -722,11 +728,14 @@ function MomentComposer({
   useEffect(() => {
     if (editingMoment) {
       setBody(editingMoment.body)
+      setBodyEn(editingMoment.body_en ?? '')
       const hasCard = Boolean(editingMoment.attachment_type && editingMoment.attachment_title)
       setWithAttachment(hasCard)
       setType(editingMoment.attachment_type ?? 'link')
       setTitle(editingMoment.attachment_title ?? '')
+      setTitleEn(editingMoment.attachment_title_en ?? '')
       setSubtitle(editingMoment.attachment_subtitle ?? '')
+      setSubtitleEn(editingMoment.attachment_subtitle_en ?? '')
       setUrl(editingMoment.attachment_url ?? '')
       setImageUrl(editingMoment.attachment_image_url ?? '')
       setVisibility(editingMoment.visibility)
@@ -734,10 +743,13 @@ function MomentComposer({
       return
     }
     setBody('')
+    setBodyEn('')
     setWithAttachment(false)
     setType('link')
     setTitle('')
+    setTitleEn('')
     setSubtitle('')
+    setSubtitleEn('')
     setUrl('')
     setImageUrl('')
     setVisibility('public')
@@ -746,7 +758,9 @@ function MomentComposer({
 
   function clearAttachmentFields() {
     setTitle('')
+    setTitleEn('')
     setSubtitle('')
+    setSubtitleEn('')
     setUrl('')
     setImageUrl('')
     setPreviewImgError(false)
@@ -766,8 +780,11 @@ function MomentComposer({
         body: JSON.stringify({
           id: editingMoment?.id,
           body,
+          bodyEn,
           visibility,
-          attachment: withAttachment ? { type, title, subtitle, url, imageUrl } : null,
+          attachment: withAttachment
+            ? { type, title, titleEn, subtitle, subtitleEn, url, imageUrl }
+            : null,
         }),
       })
       const payload = await response.json()
@@ -824,6 +841,25 @@ function MomentComposer({
           maxLength={MAX_BODY_LENGTH}
           rows={5}
           placeholder="此刻，在想什么？"
+        />
+      </div>
+
+      <div className="studio-field">
+        <div className="studio-field-head">
+          <label htmlFor="studio-moment-body-en">英文版本（可选）</label>
+          <span
+            className={`studio-char-count${bodyEn.length >= MAX_BODY_LENGTH - 300 ? ' is-warn' : ''}`}
+          >
+            {bodyEn.length} / {MAX_BODY_LENGTH}
+          </span>
+        </div>
+        <textarea
+          id="studio-moment-body-en"
+          value={bodyEn}
+          onChange={(event) => setBodyEn(event.target.value)}
+          maxLength={MAX_BODY_LENGTH}
+          rows={5}
+          placeholder="English version for /en/moments"
         />
       </div>
 
@@ -889,6 +925,16 @@ function MomentComposer({
                 />
               </label>
               <label>
+                <span>英文标题（可选）</span>
+                <input
+                  type="text"
+                  value={titleEn}
+                  maxLength={160}
+                  onChange={(event) => setTitleEn(event.target.value)}
+                  placeholder="English title"
+                />
+              </label>
+              <label>
                 <span>补充说明</span>
                 <input
                   type="text"
@@ -896,6 +942,16 @@ function MomentComposer({
                   maxLength={240}
                   onChange={(event) => setSubtitle(event.target.value)}
                   placeholder="导演、音乐人或一句注释"
+                />
+              </label>
+              <label>
+                <span>英文说明（可选）</span>
+                <input
+                  type="text"
+                  value={subtitleEn}
+                  maxLength={240}
+                  onChange={(event) => setSubtitleEn(event.target.value)}
+                  placeholder="English note"
                 />
               </label>
               <label>

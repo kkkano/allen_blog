@@ -10,9 +10,12 @@ type AttachmentType = 'film' | 'music' | 'book' | 'link'
 export type Moment = {
   id: string
   body: string
+  body_en: string | null
   attachment_type: 'film' | 'music' | 'book' | 'link' | null
   attachment_title: string | null
+  attachment_title_en: string | null
   attachment_subtitle: string | null
+  attachment_subtitle_en: string | null
   attachment_url: string | null
   attachment_image_url: string | null
   visibility: 'public' | 'private'
@@ -29,10 +32,13 @@ function formatDate(value: string, locale: Locale) {
 
 export default function MomentsFeed({
   initialMoments = null,
+  locale: initialLocale,
 }: {
   initialMoments?: Moment[] | null
+  locale?: Locale
 }) {
   const { locale, t } = useLocale()
+  const displayLocale = initialLocale ?? locale
   const hasInitial = Array.isArray(initialMoments)
   const [moments, setMoments] = useState<Moment[]>(hasInitial ? initialMoments : [])
   const [loading, setLoading] = useState(!hasInitial)
@@ -75,10 +81,19 @@ export default function MomentsFeed({
               <time dateTime={moment.created_at}>{formatDate(moment.created_at, locale)}</time>
             </div>
             <div className="moment-content">
-              {moment.body && <p className="moment-body">{moment.body}</p>}
-              {moment.attachment_title && moment.attachment_type && (
-                <MomentAttachment moment={moment} labels={t.momentsAttachments} />
+              {getMomentText(moment.body, moment.body_en, displayLocale) && (
+                <p className="moment-body">
+                  {getMomentText(moment.body, moment.body_en, displayLocale)}
+                </p>
               )}
+              {getMomentText(moment.attachment_title, moment.attachment_title_en, displayLocale) &&
+                moment.attachment_type && (
+                  <MomentAttachment
+                    moment={moment}
+                    labels={t.momentsAttachments}
+                    locale={displayLocale}
+                  />
+                )}
             </div>
           </article>
         ))}
@@ -89,12 +104,16 @@ export default function MomentsFeed({
 function MomentAttachment({
   moment,
   labels,
+  locale,
 }: {
   moment: Moment
   labels: Messages['momentsAttachments']
+  locale: Locale
 }) {
   const type = moment.attachment_type
-  if (!type || !moment.attachment_title) return null
+  const title = getMomentText(moment.attachment_title, moment.attachment_title_en, locale)
+  const subtitle = getMomentText(moment.attachment_subtitle, moment.attachment_subtitle_en, locale)
+  if (!type || !title) return null
 
   const card = (
     <>
@@ -116,8 +135,8 @@ function MomentAttachment({
       )}
       <span className="moment-attachment-copy">
         <span className="moment-attachment-label">{labels[type]}</span>
-        <strong>{moment.attachment_title}</strong>
-        {moment.attachment_subtitle && <span>{moment.attachment_subtitle}</span>}
+        <strong>{title}</strong>
+        {subtitle && <span>{subtitle}</span>}
       </span>
       {moment.attachment_url && (
         <svg viewBox="0 0 20 20" aria-hidden="true" className="moment-external-icon">
@@ -140,6 +159,15 @@ function MomentAttachment({
   ) : (
     <div className={`moment-attachment ${type}`}>{card}</div>
   )
+}
+
+function getMomentText(
+  localizedText: string | null | undefined,
+  englishText: string | null | undefined,
+  locale: Locale
+) {
+  if (locale === 'en' && englishText?.trim()) return englishText
+  return localizedText?.trim() || ''
 }
 
 function MomentMark({ type }: { type: AttachmentType }) {

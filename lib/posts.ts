@@ -59,3 +59,7 @@ export function getLocalizedAuthor(locale: Locale): Authors {
   }
   return (authorBySlug.get('allen') || allAuthors[0]) as Authors
 }
+
+export function getEnglishAuthor(): Authors {
+  return (authorBySlug.get('allen.en') || authorBySlug.get('allen') || allAuthors[0]) as Authors
+}

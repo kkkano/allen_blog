@@ -6,7 +6,8 @@ async function loadInitialMoments(): Promise<Moment[] | null> {
   if (!database) return null
   try {
     const rows = await database`
-      SELECT id::text, body, attachment_type, attachment_title, attachment_subtitle,
+      SELECT id::text, body, body_en, attachment_type, attachment_title, attachment_title_en,
+             attachment_subtitle, attachment_subtitle_en,
              attachment_url, attachment_image_url, visibility, created_at::text
       FROM moments
       WHERE visibility = 'public'
@@ -29,7 +30,7 @@ export default async function MomentsView({ locale }: { locale: Locale }) {
         <h1>{t.momentsTitle}</h1>
         <p>{t.momentsSubtitle}</p>
       </div>
-      <MomentsFeed initialMoments={initialMoments} />
+      <MomentsFeed initialMoments={initialMoments} locale={locale} />
     </section>
   )
 }

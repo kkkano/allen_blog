@@ -1,11 +1,10 @@
 import { MDXLayoutRenderer } from 'pliny/mdx-components'
 import AuthorLayout from '@/layouts/AuthorLayout'
 import { coreContent } from 'pliny/utils/contentlayer'
-import { getLocalizedAuthor } from '@/lib/posts'
-import type { Locale } from '@/lib/i18n'
+import { getEnglishAuthor } from '@/lib/posts'
 
-export default function AboutView({ locale }: { locale: Locale }) {
-  const author = getLocalizedAuthor(locale)
+export default function AboutView() {
+  const author = getEnglishAuthor()
   const mainContent = coreContent(author)
 
   return (

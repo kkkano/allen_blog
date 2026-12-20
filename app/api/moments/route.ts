@@ -13,13 +13,16 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 type ParsedAttachment = {
   type: string
   title: string
+  titleEn: string | null
   subtitle: string | null
+  subtitleEn: string | null
   url: string | null
   imageUrl: string | null
 }
 
 type ParsedMomentInput = {
   body: string
+  bodyEn: string | null
   visibility: string
   attachment: ParsedAttachment | null
 }
@@ -36,8 +39,12 @@ function parseMomentInput(
   payload: Record<string, unknown>
 ): { data: ParsedMomentInput } | { error: NextResponse } {
   const body = typeof payload.body === 'string' ? payload.body.trim() : ''
+  const bodyEn = typeof payload.bodyEn === 'string' ? payload.bodyEn.trim() : ''
   if (body.length > 3000) {
     return { error: NextResponse.json({ error: '正文最多 3000 个字符。' }, { status: 400 }) }
+  }
+  if (bodyEn.length > 3000) {
+    return { error: NextResponse.json({ error: '英文正文最多 3000 个字符。' }, { status: 400 }) }
   }
 
   let attachment: ParsedAttachment | null = null
@@ -47,13 +54,15 @@ function parseMomentInput(
       return { error: NextResponse.json({ error: '分享卡片格式不正确。' }, { status: 400 }) }
     }
 
-    const { type, title, subtitle, url, imageUrl } = payload.attachment
+    const { type, title, titleEn, subtitle, subtitleEn, url, imageUrl } = payload.attachment
+    const normalizedTitle = typeof title === 'string' ? title.trim() : ''
+    const normalizedTitleEn = typeof titleEn === 'string' ? titleEn.trim() : ''
     if (
       typeof type !== 'string' ||
       !attachmentTypes.has(type) ||
-      typeof title !== 'string' ||
-      !title.trim() ||
-      title.trim().length > 160
+      (!normalizedTitle && !normalizedTitleEn) ||
+      normalizedTitle.length > 160 ||
+      normalizedTitleEn.length > 160
     ) {
       return {
         error: NextResponse.json({ error: '请填写有效的卡片类型和标题。' }, { status: 400 }),
@@ -73,20 +82,38 @@ function parseMomentInput(
     if (subtitle !== undefined && subtitle !== null && typeof subtitle !== 'string') {
       return { error: NextResponse.json({ error: '卡片说明格式不正确。' }, { status: 400 }) }
     }
+    if (titleEn !== undefined && titleEn !== null && typeof titleEn !== 'string') {
+      return { error: NextResponse.json({ error: '英文卡片标题格式不正确。' }, { status: 400 }) }
+    }
+    if (typeof titleEn === 'string' && titleEn.trim().length > 160) {
+      return {
+        error: NextResponse.json({ error: '英文卡片标题最多 160 个字符。' }, { status: 400 }),
+      }
+    }
     if (typeof subtitle === 'string' && subtitle.trim().length > 240) {
       return { error: NextResponse.json({ error: '卡片说明最多 240 个字符。' }, { status: 400 }) }
+    }
+    if (subtitleEn !== undefined && subtitleEn !== null && typeof subtitleEn !== 'string') {
+      return { error: NextResponse.json({ error: '英文卡片说明格式不正确。' }, { status: 400 }) }
+    }
+    if (typeof subtitleEn === 'string' && subtitleEn.trim().length > 240) {
+      return {
+        error: NextResponse.json({ error: '英文卡片说明最多 240 个字符。' }, { status: 400 }),
+      }
     }
 
     attachment = {
       type,
-      title: title.trim(),
+      title: normalizedTitle || normalizedTitleEn,
+      titleEn: normalizedTitleEn || null,
       subtitle: typeof subtitle === 'string' ? subtitle.trim() || null : null,
+      subtitleEn: typeof subtitleEn === 'string' ? subtitleEn.trim() || null : null,
       url: cleanUrl,
       imageUrl: cleanImageUrl,
     }
   }
 
-  if (!body && !attachment) {
+  if (!body && !bodyEn && !attachment) {
     return {
       error: NextResponse.json({ error: '写点正文或添加一张分享卡片。' }, { status: 400 }),
     }
@@ -97,7 +124,7 @@ function parseMomentInput(
     return { error: NextResponse.json({ error: '请确认片刻的可见范围。' }, { status: 400 }) }
   }
 
-  return { data: { body, visibility, attachment } }
+  return { data: { body, bodyEn: bodyEn || null, visibility, attachment } }
 }
 
 export async function GET(request: Request) {
@@ -109,7 +136,8 @@ export async function GET(request: Request) {
   if (!database) return databaseUnavailable()
   try {
     const rows = await database`
-      SELECT id::text, body, attachment_type, attachment_title, attachment_subtitle,
+      SELECT id::text, body, body_en, attachment_type, attachment_title, attachment_title_en,
+             attachment_subtitle, attachment_subtitle_en,
              attachment_url, attachment_image_url, visibility, created_at
       FROM moments
       WHERE visibility = 'public' OR ${owner}::boolean
@@ -144,24 +172,30 @@ export async function POST(request: Request) {
 
   const parsedInput = parseMomentInput(payload)
   if ('error' in parsedInput) return parsedInput.error
-  const { body, visibility, attachment } = parsedInput.data
+  const { body, bodyEn, visibility, attachment } = parsedInput.data
 
   try {
     const [moment] = await database`
       INSERT INTO moments (
         body,
+        body_en,
         attachment_type,
         attachment_title,
+        attachment_title_en,
         attachment_subtitle,
+        attachment_subtitle_en,
         attachment_url,
         attachment_image_url,
         visibility
       )
       VALUES (
         ${body},
+        ${bodyEn},
         ${attachment?.type ?? null},
         ${attachment?.title ?? null},
+        ${attachment?.titleEn ?? null},
         ${attachment?.subtitle ?? null},
+        ${attachment?.subtitleEn ?? null},
         ${attachment?.url ?? null},
         ${attachment?.imageUrl ?? null},
         ${visibility}
@@ -169,9 +203,12 @@ export async function POST(request: Request) {
       RETURNING
         id::text,
         body,
+        body_en,
         attachment_type,
         attachment_title,
+        attachment_title_en,
         attachment_subtitle,
+        attachment_subtitle_en,
         attachment_url,
         attachment_image_url,
         visibility,
@@ -209,16 +246,19 @@ export async function PATCH(request: Request) {
 
   const parsedInput = parseMomentInput(payload)
   if ('error' in parsedInput) return parsedInput.error
-  const { body, visibility, attachment } = parsedInput.data
+  const { body, bodyEn, visibility, attachment } = parsedInput.data
 
   try {
     const updated = await database`
       UPDATE moments
       SET
         body = ${body},
+        body_en = ${bodyEn},
         attachment_type = ${attachment?.type ?? null},
         attachment_title = ${attachment?.title ?? null},
+        attachment_title_en = ${attachment?.titleEn ?? null},
         attachment_subtitle = ${attachment?.subtitle ?? null},
+        attachment_subtitle_en = ${attachment?.subtitleEn ?? null},
         attachment_url = ${attachment?.url ?? null},
         attachment_image_url = ${attachment?.imageUrl ?? null},
         visibility = ${visibility}
@@ -226,9 +266,12 @@ export async function PATCH(request: Request) {
       RETURNING
         id::text,
         body,
+        body_en,
         attachment_type,
         attachment_title,
+        attachment_title_en,
         attachment_subtitle,
+        attachment_subtitle_en,
         attachment_url,
         attachment_image_url,
         visibility,

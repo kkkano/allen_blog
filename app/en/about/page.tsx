@@ -10,5 +10,5 @@ export const metadata = genPageMetadata({
 })
 
 export default function Page() {
-  return <AboutView locale="en" />
+  return <AboutView />
 }

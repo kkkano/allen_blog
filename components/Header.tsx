@@ -6,6 +6,7 @@ import { localizePath, navItems, stripLocalePrefix } from '@/lib/i18n'
 import Autograph from '@/components/Autograph'
 import Underline from '@/components/Underline'
 import Link from './Link'
+import PrefetchLink from './PrefetchLink'
 import MobileNav from './MobileNav'
 import ThemeSwitch from './ThemeSwitch'
 import LocaleSwitch from './LocaleSwitch'
@@ -77,7 +78,7 @@ export default function Header() {
   return (
     <header id="mast">
       <div className="bar">
-        <Link
+        <PrefetchLink
           href={localizePath('/', locale)}
           aria-label={t.homeAria}
           className={signing && enabled ? 'brand signing' : 'brand'}
@@ -94,7 +95,7 @@ export default function Header() {
           }}
         >
           <Autograph />
-        </Link>
+        </PrefetchLink>
         <nav
           className="desktop"
           aria-label={t.mainNavAria}
@@ -103,7 +104,7 @@ export default function Header() {
           onBlur={() => track()}
         >
           {navItems.map((item) => (
-            <Link
+            <PrefetchLink
               href={localizePath(item.href, locale)}
               key={item.href}
               aria-current={active === item.href ? 'page' : undefined}
@@ -111,7 +112,7 @@ export default function Header() {
               onFocus={(event) => track(event.currentTarget)}
             >
               {item[locale]}
-            </Link>
+            </PrefetchLink>
           ))}
           <span ref={trail} className="trail" aria-hidden="true">
             <Underline />
