@@ -178,6 +178,7 @@ export async function POST(request: Request) {
         created_at::text
     `
     revalidatePath('/moments')
+    revalidatePath('/en/moments')
     return NextResponse.json({ moment }, { status: 201 })
   } catch {
     return NextResponse.json({ error: '保存失败，请稍后重试。' }, { status: 503 })
@@ -237,6 +238,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: '这条片刻已经不存在。' }, { status: 404 })
     }
     revalidatePath('/moments')
+    revalidatePath('/en/moments')
     return NextResponse.json({ moment: updated[0] })
   } catch {
     return NextResponse.json({ error: '更新失败，请稍后重试。' }, { status: 503 })
@@ -264,6 +266,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: '这条片刻已经不存在。' }, { status: 404 })
     }
     revalidatePath('/moments')
+    revalidatePath('/en/moments')
     return NextResponse.json({ deleted: true })
   } catch {
     return NextResponse.json({ error: '删除失败，请稍后重试。' }, { status: 503 })

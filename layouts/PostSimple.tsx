@@ -3,11 +3,12 @@ import { formatDate } from 'lib/formatDate'
 import { CoreContent } from 'pliny/utils/contentlayer'
 import type { Authors } from 'contentlayer/generated'
 import type { AnyBlog } from '@/lib/posts'
-import type { Locale } from '@/lib/i18n'
+import { localizePath, type Locale } from '@/lib/i18n'
 import Comments from '@/components/Comments'
 import Link from '@/components/Link'
 import PageTitle from '@/components/PageTitle'
 import SectionContainer from '@/components/SectionContainer'
+import StatusSymbolSprite from '@/components/StatusSymbolSprite'
 import siteMetadata from '@/data/siteMetadata'
 import ScrollTopAndComment from '@/components/ScrollTopAndComment'
 
@@ -21,11 +22,12 @@ interface LayoutProps {
   untranslated?: boolean
 }
 
-export default function PostLayout({ content, next, prev, children }: LayoutProps) {
-  const { path, slug, date, title } = content
+export default function PostLayout({ content, next, prev, locale = 'zh', children }: LayoutProps) {
+  const { date, title } = content
 
   return (
     <SectionContainer>
+      <StatusSymbolSprite />
       <ScrollTopAndComment />
       <article>
         <div>
@@ -58,7 +60,7 @@ export default function PostLayout({ content, next, prev, children }: LayoutProp
                 {prev && prev.path && (
                   <div className="pt-4 xl:pt-8">
                     <Link
-                      href={`/${prev.path}`}
+                      href={localizePath(`/${prev.path}`, locale)}
                       className="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400 [.gradient_&]:text-pink-500 [.gradient_&]:hover:text-pink-600 dark:[.gradient_&]:hover:text-pink-400"
                       aria-label={`Previous post: ${prev.title}`}
                     >
@@ -69,7 +71,7 @@ export default function PostLayout({ content, next, prev, children }: LayoutProp
                 {next && next.path && (
                   <div className="pt-4 xl:pt-8">
                     <Link
-                      href={`/${next.path}`}
+                      href={localizePath(`/${next.path}`, locale)}
                       className="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400 [.gradient_&]:text-pink-500 [.gradient_&]:hover:text-pink-600 dark:[.gradient_&]:hover:text-pink-400"
                       aria-label={`Next post: ${next.title}`}
                     >

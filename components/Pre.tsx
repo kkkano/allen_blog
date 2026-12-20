@@ -1,17 +1,5 @@
-'use client'
-
-import { isValidElement, useRef, useState, type ReactNode } from 'react'
-import dynamic from 'next/dynamic'
-import Icon from './Icon'
-
-const Mermaid = dynamic(() => import('./Mermaid'), {
-  ssr: false,
-  loading: () => (
-    <div className="my-6 flex justify-center rounded-lg border border-black/10 p-6 text-sm opacity-70 dark:border-white/10">
-      正在渲染图表…
-    </div>
-  ),
-})
+import type { ReactNode } from 'react'
+import CopyCodeButton from './CopyCodeButton'
 
 interface PreProps {
   children?: ReactNode
@@ -76,21 +64,13 @@ const languageNames: Record<string, string> = {
   mermaid: 'Mermaid',
 }
 
+/**
+ * Pure Server Component code block wrapper so Prism syntax-highlighted token trees
+ * stay out of client boundaries and never require browser hydration.
+ */
 export default function Pre({ children, className, ...props }: PreProps) {
-  const [copied, setCopied] = useState(false)
-  const preRef = useRef<HTMLPreElement>(null)
-
-  const extractText = (node: ReactNode): string => {
-    if (node === null || node === undefined || typeof node === 'boolean') return ''
-    if (typeof node === 'string' || typeof node === 'number') return String(node)
-    if (Array.isArray(node)) return node.map(extractText).join('')
-    if (isValidElement(node)) return extractText(node.props?.children)
-    return ''
-  }
-
-  // Extract language from className (e.g., "language-javascript")
   let language = ''
-  const childElement = children as React.ReactElement<{ className?: string; children?: string }>
+  const childElement = children as React.ReactElement<{ className?: string }> | undefined
   if (childElement?.props?.className) {
     const match = childElement.props.className.match(/language-(\w+)/)
     if (match) {
@@ -98,44 +78,15 @@ export default function Pre({ children, className, ...props }: PreProps) {
     }
   }
 
-  // Check if this is a mermaid code block
-  if (language === 'mermaid' && childElement?.props?.children) {
-    const raw = childElement.props.children as ReactNode
-    const chartContent =
-      Array.isArray(raw) &&
-      raw.length > 0 &&
-      raw.every((n) => {
-        if (!isValidElement(n)) return false
-        const props = n.props as { className?: unknown }
-        return typeof props.className === 'string' && props.className.includes('line')
-      })
-        ? raw.map((line) => extractText(line)).join('\n')
-        : extractText(raw)
-
-    return <Mermaid chart={chartContent.trim()} />
-  }
-
   const displayLanguage = language ? languageNames[language.toLowerCase()] || language : 'Code'
-
-  const handleCopy = async () => {
-    if (preRef.current) {
-      const code = preRef.current.textContent || ''
-      await navigator.clipboard.writeText(code)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    }
-  }
 
   return (
     <div className="codebox">
       <div className="code-head">
         {displayLanguage}
-        <button type="button" onClick={handleCopy} aria-label="复制代码">
-          <Icon name={copied ? 'check' : 'copy'} size={15} />
-          {copied ? '已复制' : '复制'}
-        </button>
+        <CopyCodeButton />
       </div>
-      <pre ref={preRef} className={className} {...props}>
+      <pre className={className} {...props}>
         {children}
       </pre>
     </div>

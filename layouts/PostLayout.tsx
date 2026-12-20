@@ -2,13 +2,14 @@ import { ReactNode } from 'react'
 import { CoreContent } from 'pliny/utils/contentlayer'
 import type { Authors } from 'contentlayer/generated'
 import type { AnyBlog } from '@/lib/posts'
-import { getMessages, type Locale } from '@/lib/i18n'
+import { getMessages, localizePath, type Locale } from '@/lib/i18n'
+import Avatar from '@/components/Avatar'
 import Comments from '@/components/Comments'
 import Link from '@/components/Link'
 import Icon, { Scrawl } from '@/components/Icon'
 import { PostMeta, PostTags } from '@/components/PostList'
 import ReadingProgress from '@/components/ReadingProgress'
-import Image from '@/components/Image'
+import StatusSymbolSprite from '@/components/StatusSymbolSprite'
 import TOCSidebar from '@/components/TOCSidebar'
 import siteMetadata from '@/data/siteMetadata'
 import ScrollTopAndComment from '@/components/ScrollTopAndComment'
@@ -40,10 +41,11 @@ export default function PostLayout({
 
   return (
     <article className="reading">
+      <StatusSymbolSprite />
       <ReadingProgress />
       <ScrollTopAndComment />
       <header className="article-head">
-        <Link className="back" href={`/${basePath}`}>
+        <Link className="back" href={localizePath(`/${basePath}`, locale)}>
           <Icon name="left" size={16} />
           {t.allPosts}
         </Link>
@@ -53,18 +55,8 @@ export default function PostLayout({
         </h1>
         <div className="author">
           {authorDetails.map((author) => (
-            <Link href={author.twitter || '/about'} key={author.name}>
-              {author.avatar && (
-                <Image
-                  src={author.avatar}
-                  className="avatar"
-                  alt=""
-                  width={80}
-                  height={80}
-                  sizes="40px"
-                  quality={85}
-                />
-              )}
+            <Link href={author.twitter || localizePath('/about', locale)} key={author.name}>
+              {author.avatar && <Avatar src={author.avatar} size={40} alt="" />}
               {author.name}
             </Link>
           ))}
@@ -105,7 +97,7 @@ export default function PostLayout({
         {(next || prev) && (
           <nav className="neighbors" aria-label={t.neighborsAria}>
             {prev ? (
-              <Link href={`/${prev.path}`}>
+              <Link href={localizePath(`/${prev.path}`, locale)}>
                 <small>{t.prevPost}</small>
                 {prev.title}
               </Link>
@@ -113,7 +105,7 @@ export default function PostLayout({
               <span />
             )}
             {next ? (
-              <Link href={`/${next.path}`}>
+              <Link href={localizePath(`/${next.path}`, locale)}>
                 <small>{t.nextPost}</small>
                 {next.title}
               </Link>

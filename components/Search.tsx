@@ -17,6 +17,7 @@ import { formatDate } from 'lib/formatDate'
 import Icon from './Icon'
 import Link from './Link'
 import { useLocale } from './LocaleProvider'
+import { localizePath } from '@/lib/i18n'
 
 type Document = Pick<Blog, 'path' | 'title' | 'date' | 'summary' | 'tags'>
 type SearchContextValue = {
@@ -30,7 +31,7 @@ export const OpenSearch = createContext<SearchContextValue>({
 })
 
 function ArticleSearch({ children, source }: { children: ReactNode; source: string }) {
-  const { t } = useLocale()
+  const { locale, t } = useLocale()
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
@@ -206,7 +207,7 @@ function ArticleSearch({ children, source }: { children: ReactNode; source: stri
             {hits.map((post, i) => (
               <Link
                 key={post.path}
-                href={`/${post.path}`}
+                href={localizePath(`/${post.path}`, locale)}
                 id={`result-${i}`}
                 role="option"
                 aria-selected={active === i}

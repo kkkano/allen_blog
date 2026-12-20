@@ -121,7 +121,12 @@ export default function ActivityTracker() {
         control.textContent?.trim().slice(0, 100) ||
         '按钮'
       const target = anchor ? anchor.href : `button: ${label}`
-      recordEvent(visitorId, 'click', pathname, { target })
+      const dispatch = () => recordEvent(visitorId, 'click', pathname, { target })
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(dispatch, { timeout: 1500 })
+      } else {
+        window.setTimeout(dispatch, 0)
+      }
     }
 
     document.addEventListener('visibilitychange', onVisibilityChange)

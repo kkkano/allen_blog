@@ -71,7 +71,13 @@ module.exports = () => {
     compress: true,
     poweredByHeader: false,
     reactStrictMode: true,
-    experimental: process.platform === 'win32' ? { cpus: 2 } : undefined,
+    experimental: {
+      staleTimes: {
+        static: 300,
+        dynamic: 30,
+      },
+      ...(process.platform === 'win32' ? { cpus: 2 } : {}),
+    },
     pageExtensions: ['ts', 'tsx', 'js', 'jsx', 'md', 'mdx'],
     eslint: {
       dirs: ['app', 'components', 'layouts', 'scripts'],
@@ -130,7 +136,25 @@ module.exports = () => {
           ],
         },
         {
+          source: '/static/diagrams/:path*',
+          headers: [
+            {
+              key: 'Cache-Control',
+              value: 'public, max-age=31536000, immutable',
+            },
+          ],
+        },
+        {
           source: '/search.json',
+          headers: [
+            {
+              key: 'Cache-Control',
+              value: 'public, max-age=3600, stale-while-revalidate=86400',
+            },
+          ],
+        },
+        {
+          source: '/search.en.json',
           headers: [
             {
               key: 'Cache-Control',

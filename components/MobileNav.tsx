@@ -1,6 +1,6 @@
 'use client'
 
-import { navItems } from '@/lib/i18n'
+import { localizePath, navItems } from '@/lib/i18n'
 import Link from './Link'
 import Icon from './Icon'
 import MenuPopover from './MenuPopover'
@@ -22,7 +22,7 @@ export default function MobileNav({ active }: { active: string }) {
           {navItems.map((item) => (
             <Link
               key={item.href}
-              href={item.href}
+              href={localizePath(item.href, locale)}
               aria-current={active === item.href ? 'page' : undefined}
               onClick={() => close()}
             >

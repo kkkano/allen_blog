@@ -19,6 +19,32 @@ export function isLocale(value: unknown): value is Locale {
   return value === 'zh' || value === 'en'
 }
 
+export function getLocaleFromPathname(pathname: string | null | undefined): Locale {
+  if (!pathname) return DEFAULT_LOCALE
+  return pathname === '/en' || pathname.startsWith('/en/') ? 'en' : 'zh'
+}
+
+export function stripLocalePrefix(pathname: string): string {
+  if (pathname === '/en') return '/'
+  if (pathname.startsWith('/en/')) return pathname.slice(3) || '/'
+  return pathname || '/'
+}
+
+export function localizePath(path: string, locale: Locale): string {
+  if (!path.startsWith('/')) return path
+  if (
+    path.startsWith('/api') ||
+    path.startsWith('/studio') ||
+    path.startsWith('/static') ||
+    path === '/feed.xml'
+  ) {
+    return path
+  }
+  const clean = stripLocalePrefix(path)
+  if (locale === 'zh') return clean
+  return clean === '/' ? '/en' : `/en${clean}`
+}
+
 export function detectLocaleFromSignals({
   acceptLanguage,
   timezone,

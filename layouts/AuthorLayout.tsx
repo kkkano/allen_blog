@@ -1,7 +1,7 @@
 import { ReactNode } from 'react'
 import type { Authors } from 'contentlayer/generated'
 import Socials from '@/components/Socials'
-import Image from '@/components/Image'
+import Avatar from '@/components/Avatar'
 
 interface Props {
   children: ReactNode
@@ -14,18 +14,7 @@ export default function AuthorLayout({ children, content }: Props) {
   return (
     <section className="column inner about">
       <div className="id-card">
-        {avatar && (
-          <Image
-            src={avatar}
-            alt={name}
-            className="avatar"
-            width={270}
-            height={270}
-            sizes="135px"
-            quality={85}
-            priority
-          />
-        )}
+        {avatar && <Avatar src={avatar} alt={name} size={135} />}
         <h1>{name}</h1>
         <p>
           {occupation}

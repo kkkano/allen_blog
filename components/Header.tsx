@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
-import { navItems } from '@/lib/i18n'
+import { localizePath, navItems, stripLocalePrefix } from '@/lib/i18n'
 import Autograph from '@/components/Autograph'
 import Underline from '@/components/Underline'
 import Link from './Link'
@@ -23,7 +23,8 @@ export default function Header() {
   )
   const [signing, setSigning] = useState(true)
   const { enabled } = useMotion()
-  const active = '/' + pathname.split('/')[1]
+  const basePathname = stripLocalePrefix(pathname)
+  const active = '/' + basePathname.split('/')[1]
 
   function measureLinks() {
     const container = nav.current
@@ -77,7 +78,7 @@ export default function Header() {
     <header id="mast">
       <div className="bar">
         <Link
-          href="/"
+          href={localizePath('/', locale)}
           aria-label={t.homeAria}
           className={signing && enabled ? 'brand signing' : 'brand'}
           onPointerEnter={(event) => {
@@ -103,7 +104,7 @@ export default function Header() {
         >
           {navItems.map((item) => (
             <Link
-              href={item.href}
+              href={localizePath(item.href, locale)}
               key={item.href}
               aria-current={active === item.href ? 'page' : undefined}
               onPointerEnter={(event) => track(event.currentTarget)}

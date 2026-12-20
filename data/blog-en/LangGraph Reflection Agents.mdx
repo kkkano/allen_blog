@@ -55,23 +55,7 @@ This article draws on the official LangGraph documentation [<sup>1</sup>](https:
 
 Reflection Agents are inspired by **dual-process theory** from cognitive psychology:
 
-```mermaid
-graph LR
-    subgraph Traditional approach
-        A[User input] --> B[LLM outputs directly]
-    end
-
-    subgraph Reflection approach
-        C[User input] --> D[System 1: rapid generation]
-        D --> E[System 2: reflection and refinement]
-        E --> F[High-quality output]
-        E -.->|iterate| D
-    end
-
-    style D fill:#ffcccc
-    style E fill:#ccffcc
-    style F fill:#ccccff
-```
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-1.svg" alt="LangGraph Reflection Diagram 1" loading="lazy" decoding="async" />
 
 | System       | Characteristics                              | Corresponding stage    |
 | :----------- | :------------------------------------------- | :--------------------- |
@@ -110,19 +94,7 @@ LangGraph provides three Reflection implementations, ranging from simple to comp
 
 The simplest reflection pattern: **Generate → Reflect → Improve → Loop**
 
-```mermaid
-graph TD
-    A[👤 用户请求] --> B[🤖 Generator: 生成回答]
-    B --> C{🔄 达到迭代上限?}
-    C -->|否| D[🔍 Reflector: 批评/建议]
-    D --> B
-    C -->|是| E[✅ 输出最终答案]
-
-    style A fill:#e1f5fe
-    style B fill:#fff3e0
-    style D fill:#f3e5f5
-    style E fill:#e8f5e9
-```
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-2.svg" alt="LangGraph Reflection Diagram 2" loading="lazy" decoding="async" />
 
 #### Core Characteristics
 
@@ -251,19 +223,7 @@ Reflexion builds on Basic Reflection by adding **external tool validation**, so 
 
 #### How It Works
 
-```mermaid
-graph TD
-    A[📝 Draft: 生成初稿 + 规划查询] --> B[🔧 Execute: 执行工具验证]
-    B --> C[📊 Revise: 基于证据修订]
-    C --> D{🔄 继续迭代?}
-    D -->|是| B
-    D -->|否| E[✅ 输出最终结果]
-
-    style A fill:#fff3e0
-    style B fill:#e3f2fd
-    style C fill:#f3e5f5
-    style E fill:#e8f5e9
-```
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-3.svg" alt="LangGraph Reflection Diagram 3" loading="lazy" decoding="async" />
 
 #### Differences from Basic Reflection
 
@@ -388,24 +348,7 @@ LATS is currently the most powerful Reflection technique, combining **Monte Carl
 
 #### How It Works
 
-```mermaid
-graph TD
-    A[🌳 根节点] --> B[1️⃣ Select: UCT选择最优节点]
-    B --> C[2️⃣ Expand: 生成N个候选行动]
-    C --> D[3️⃣ Simulate: 执行行动]
-    D --> E[4️⃣ Reflect: 反思并评分]
-    E --> F[5️⃣ Backpropagate: 回传更新分数]
-    F --> G{找到解决方案?}
-    G -->|否| B
-    G -->|是| H[✅ 输出最优路径]
-
-    style A fill:#fff9c4
-    style B fill:#e3f2fd
-    style C fill:#f3e5f5
-    style D fill:#fff3e0
-    style E fill:#e8f5e9
-    style H fill:#c8e6c9
-```
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-4.svg" alt="LangGraph Reflection Diagram 4" loading="lazy" decoding="async" />
 
 #### The Five Core Steps of LATS
 
@@ -611,36 +554,7 @@ These three concepts are easy to confuse, so let’s clarify their differences o
 
 ### Flow comparison diagram
 
-```mermaid
-graph TB
-    subgraph ReAct["🔄 ReAct"]
-        R1[💭 Thought] --> R2[⚡ Action]
-        R2 --> R3[👁️ Observation]
-        R3 --> R1
-    end
-
-    subgraph Reflection["🪞 Reflection"]
-        F1[📝 Generate] --> F2[🔍 Reflect]
-        F2 --> F3[✨ Improve]
-        F3 --> F1
-    end
-
-    subgraph Reflexion["🔬 Reflexion"]
-        X1[📝 Generate] --> X2[🔧 Verify with Tools]
-        X2 --> X3[📊 Revise]
-        X3 --> X1
-    end
-
-    style R1 fill:#e3f2fd
-    style R2 fill:#fff3e0
-    style R3 fill:#e8f5e9
-    style F1 fill:#fff3e0
-    style F2 fill:#f3e5f5
-    style F3 fill:#e8f5e9
-    style X1 fill:#fff3e0
-    style X2 fill:#e3f2fd
-    style X3 fill:#e8f5e9
-```
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-5.svg" alt="LangGraph Reflection Diagram 5" loading="lazy" decoding="async" />
 
 ### Everyday analogy
 
@@ -683,21 +597,7 @@ In practice, these three techniques can be combined in a modular way so each can
 
 ### Example combined architecture
 
-```mermaid
-graph TD
-    A[用户输入] --> B[ReAct: 收集信息]
-    B --> C[Reflection: 自我评估]
-    C --> D{质量达标?}
-    D -->|否| E[Reflexion: 工具验证]
-    E --> C
-    D -->|是| F[输出结果]
-
-    style A fill:#e1f5fe
-    style B fill:#fff3e0
-    style C fill:#f3e5f5
-    style E fill:#e3f2fd
-    style F fill:#e8f5e9
-```
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-6.svg" alt="LangGraph Reflection Diagram 6" loading="lazy" decoding="async" />
 
 ---
 
@@ -723,27 +623,7 @@ In LangChain v0.1, `AgentExecutor` was the primary way to run agents. In v0.3, h
 
 ### Why choose LangGraph?
 
-```mermaid
-graph LR
-    subgraph AgentExecutor["📦 AgentExecutor (Legacy)"]
-        A1[输入] --> A2[黑盒循环]
-        A2 --> A3[输出]
-    end
-
-    subgraph LangGraph["🎨 LangGraph (推荐)"]
-        B1[输入] --> B2[节点1]
-        B2 --> B3{条件}
-        B3 -->|路径A| B4[节点2]
-        B3 -->|路径B| B5[节点3]
-        B4 --> B6[输出]
-        B5 --> B6
-    end
-
-    style A2 fill:#ffcccc
-    style B2 fill:#ccffcc
-    style B4 fill:#ccffcc
-    style B5 fill:#ccffcc
-```
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-7.svg" alt="LangGraph Reflection Diagram 7" loading="lazy" decoding="async" />
 
 ### LangGraph human-in-the-loop example
 
@@ -1021,20 +901,7 @@ if __name__ == "__main__":
 
 ### Execution flow diagram
 
-```mermaid
-graph TD
-    A[👤 用户输入推文草稿] --> B[🤖 Generator: 生成/优化]
-    B --> C{🔄 迭代次数 < 3?}
-    C -->|是| D[🔍 Reflector: 分析评估]
-    D --> E[💡 生成改进建议]
-    E --> B
-    C -->|否| F[✅ 输出最终推文]
-
-    style A fill:#e1f5fe
-    style B fill:#fff3e0
-    style D fill:#f3e5f5
-    style F fill:#e8f5e9
-```
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-8.svg" alt="LangGraph Reflection Diagram 8" loading="lazy" decoding="async" />
 
 ### Example output
 
@@ -1087,19 +954,7 @@ LangChain 让你：
 
 ### Recommended learning path
 
-```mermaid
-graph LR
-    A[1️⃣ LangChain 基础] --> B[2️⃣ Agent 概念]
-    B --> C[3️⃣ LangGraph 入门]
-    C --> D[4️⃣ Reflection 技术]
-    D --> E[5️⃣ 高级应用]
-
-    style A fill:#e3f2fd
-    style B fill:#fff3e0
-    style C fill:#f3e5f5
-    style D fill:#e8f5e9
-    style E fill:#fff9c4
-```
+<img className="mermaid-diagram" src="/static/diagrams/langgraph-reflection-en-9.svg" alt="LangGraph Reflection Diagram 9" loading="lazy" decoding="async" />
 
 | Stage         | Content                                              | Estimated time |
 | :------------ | :--------------------------------------------------- | :------------- |

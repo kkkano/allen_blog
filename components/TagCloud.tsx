@@ -1,7 +1,7 @@
 import Link from './Link'
 import type { CSSProperties } from 'react'
 import type { rankedTags } from 'lib/tags'
-import { getMessages, type Locale } from '@/lib/i18n'
+import { getMessages, localizePath, type Locale } from '@/lib/i18n'
 
 export default function TagCloud({
   tags,
@@ -16,7 +16,7 @@ export default function TagCloud({
     <div className="cloud">
       {tags.map(({ label, key, count }) => (
         <Link
-          href={`/tags/${key}`}
+          href={localizePath(`/tags/${key}`, locale)}
           key={key}
           style={{ '--weight': Math.min(12, count) } as CSSProperties}
         >

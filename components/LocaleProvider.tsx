@@ -1,19 +1,13 @@
 'use client'
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react'
-import { useRouter } from 'next/navigation'
+import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react'
+import { usePathname, useRouter } from 'next/navigation'
 import {
   LOCALE_COOKIE,
-  detectLocaleFromSignals,
+  getLocaleFromPathname,
   getMessages,
+  localizePath,
+  stripLocalePrefix,
   type Locale,
   type Messages,
 } from '@/lib/i18n'
@@ -36,52 +30,26 @@ function writeLocaleCookie(locale: Locale) {
   document.cookie = `${LOCALE_COOKIE}=${locale}; path=/; max-age=31536000; samesite=lax`
 }
 
-function hasLocaleCookie() {
-  return document.cookie.split(';').some((item) => item.trim().startsWith(`${LOCALE_COOKIE}=`))
-}
-
-export function LocaleProvider({
-  initialLocale,
-  children,
-}: {
-  initialLocale: Locale
-  children: ReactNode
-}) {
+export function LocaleProvider({ children }: { children: ReactNode }) {
   const router = useRouter()
-  const [locale, setLocaleState] = useState<Locale>(initialLocale)
-
-  useEffect(() => {
-    setLocaleState(initialLocale)
-  }, [initialLocale])
+  const pathname = usePathname() || '/'
+  const locale = getLocaleFromPathname(pathname)
 
   useEffect(() => {
     document.documentElement.lang = locale === 'en' ? 'en' : 'zh-CN'
   }, [locale])
 
-  useEffect(() => {
-    if (hasLocaleCookie()) return
-    try {
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
-      const acceptLanguage = navigator.languages?.join(',') || navigator.language || null
-      const detected = detectLocaleFromSignals({ acceptLanguage, timezone: tz })
-      writeLocaleCookie(detected)
-      if (detected !== initialLocale) {
-        setLocaleState(detected)
-        router.refresh()
-      }
-    } catch {
-      // Ignore environments without Intl timezone support.
-    }
-  }, [initialLocale, router])
-
   const setLocale = useCallback(
     (next: Locale) => {
       if (next === locale) return
       writeLocaleCookie(next)
-      setLocaleState(next)
-      router.refresh()
+      const basePath = stripLocalePrefix(pathname)
+      const target = localizePath(basePath, next)
+      if (target !== pathname) {
+        router.push(target)
+      }
     },
-    [locale, router]
+    [locale, pathname, router]
   )
 
   const toggleLocale = useCallback(() => {

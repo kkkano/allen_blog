@@ -1,14 +1,14 @@
 import Orbit from '@/components/Orbit'
 import HeroPortrait from '@/components/HeroPortrait'
 import Link from '@/components/Link'
-import Image from '@/components/Image'
+import Avatar from '@/components/Avatar'
 import TypeWriter from '@/components/TypeWriter'
 import NewsletterForm from '@/components/NewsletterForm'
 import Socials from '@/components/Socials'
 import PostList, { type Entry } from '@/components/PostList'
 import Icon, { Flare, Scrawl } from '@/components/Icon'
 import siteMetadata from '@/data/siteMetadata'
-import { getMessages, type Locale } from '@/lib/i18n'
+import { getMessages, localizePath, type Locale } from '@/lib/i18n'
 
 const MAX_DISPLAY = 5
 const fallbackWords = [
@@ -37,17 +37,12 @@ export default function Home({
       <section className="intro">
         <HeroPortrait>
           <Orbit />
-          <Link href="/about" className="face" aria-label={t.aboutAllenAria}>
-            <Image
-              className="avatar"
-              width={232}
-              height={232}
-              sizes="116px"
-              priority
-              quality={85}
-              src={avatar}
-              alt={siteMetadata.author}
-            />
+          <Link
+            href={localizePath('/about', locale)}
+            className="face"
+            aria-label={t.aboutAllenAria}
+          >
+            <Avatar src={avatar} size={116} alt={siteMetadata.author} />
           </Link>
         </HeroPortrait>
         <h1>
@@ -71,7 +66,7 @@ export default function Home({
             <Icon name="pen" />
             {t.recentPosts}
           </h2>
-          <Link className="all" href="/blog">
+          <Link className="all" href={localizePath('/blog', locale)}>
             {t.allPosts} <Icon name="right" size={17} />
           </Link>
         </div>

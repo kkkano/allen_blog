@@ -1,3 +1,4 @@
+import 'css/studio.css'
 import StudioDashboard from '@/components/StudioDashboard'
 import { genPageMetadata } from 'app/seo'
 

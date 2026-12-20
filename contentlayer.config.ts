@@ -336,12 +336,14 @@ function rehypeStatusSymbols() {
                   strokeLinecap: 'round',
                   strokeLinejoin: 'round',
                 },
-                children: entry.elements.map((el) => ({
-                  type: 'element',
-                  tagName: el.tag,
-                  properties: el.props,
-                  children: [],
-                })),
+                children: [
+                  {
+                    type: 'element',
+                    tagName: 'use',
+                    properties: { href: `#md-sym-${entry.symbol}` },
+                    children: [],
+                  },
+                ],
               },
             ],
           })
@@ -524,7 +526,7 @@ export default makeSource({
           content: icon,
         },
       ],
-      rehypeKatex,
+      [rehypeKatex, { output: 'html' }],
       rehypeKatexNoTranslate,
       [rehypeCitation, { path: path.join(root, 'data') }],
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

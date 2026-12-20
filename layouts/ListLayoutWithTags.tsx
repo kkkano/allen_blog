@@ -3,7 +3,7 @@ import SearchButton from '@/components/SearchButton'
 import Icon from '@/components/Icon'
 import PostList, { type Entry } from '@/components/PostList'
 import { rankedTags, postCount } from 'lib/tags'
-import { getMessages, type Locale } from '@/lib/i18n'
+import { getMessages, localizePath, type Locale } from '@/lib/i18n'
 
 interface PaginationProps {
   totalPages: number
@@ -25,7 +25,7 @@ function Pagination({
 }: { base: string; locale?: Locale } & PaginationProps) {
   if (totalPages < 2) return null
   const t = getMessages(locale)
-  const href = (page: number) => (page === 1 ? base : `${base}/page/${page}`)
+  const href = (page: number) => localizePath(page === 1 ? base : `${base}/page/${page}`, locale)
   return (
     <nav className="pages" aria-label={t.paginationAria}>
       {currentPage > 1 && (
@@ -65,15 +65,19 @@ export default function ListLayoutWithTags({
         <SearchButton label />
       </div>
       <div className="filters">
-        <Link href="/blog" aria-current={tag ? undefined : 'page'}>
+        <Link href={localizePath('/blog', locale)} aria-current={tag ? undefined : 'page'}>
           {t.allFilter} <small>{postCount}</small>
         </Link>
         {filters.map(({ label, key, count }) => (
-          <Link href={`/tags/${key}`} key={key} aria-current={key === tag ? 'page' : undefined}>
+          <Link
+            href={localizePath(`/tags/${key}`, locale)}
+            key={key}
+            aria-current={key === tag ? 'page' : undefined}
+          >
             {label} <small>{count}</small>
           </Link>
         ))}
-        <Link href="/tags">
+        <Link href={localizePath('/tags', locale)}>
           {t.moreTags} <Icon name="right" size={14} />
         </Link>
       </div>

@@ -1,17 +1,16 @@
 import 'css/tailwind.css'
-
 import 'css/afterglow.css'
+
 import UmamiAnalytics from '@/components/UmamiAnalytics'
 import Header from '@/components/Header'
 import { MotionProvider } from '@/components/Motion'
 import Search from '@/components/Search'
 import Footer from '@/components/Footer'
 import ActivityTracker from '@/components/ActivityTracker'
+import SkipLink from '@/components/SkipLink'
 import siteMetadata from '@/data/siteMetadata'
 import { ThemeProviders } from './theme-providers'
 import { LocaleProvider } from '@/components/LocaleProvider'
-import { getLocale } from '@/lib/locale.server'
-import { getMessages } from '@/lib/i18n'
 import { Metadata } from 'next'
 
 export const metadata: Metadata = {
@@ -65,14 +64,12 @@ export const metadata: Metadata = {
   },
 }
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   const basePath = process.env.BASE_PATH || ''
   const iconPath = `${basePath}/static/favicons`
-  const locale = await getLocale()
-  const t = getMessages(locale)
 
   return (
-    <html lang={locale === 'en' ? 'en' : 'zh-CN'} suppressHydrationWarning>
+    <html lang="zh-CN" suppressHydrationWarning>
       <link
         rel="apple-touch-icon"
         sizes="180x180"
@@ -106,16 +103,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         <div className="ambient-gradient" aria-hidden="true" />
         <ThemeProviders>
-          <LocaleProvider initialLocale={locale}>
+          <LocaleProvider>
             <ActivityTracker />
             <UmamiAnalytics
               umamiWebsiteId={siteMetadata.analytics?.umamiAnalytics?.umamiWebsiteId}
             />
             <MotionProvider>
               <Search>
-                <a className="skip" href="#content">
-                  {t.skipToContent}
-                </a>
+                <SkipLink />
                 <Header />
                 <main id="content" tabIndex={-1}>
                   {children}

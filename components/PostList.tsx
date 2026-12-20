@@ -1,8 +1,8 @@
 import type { CoreContent } from 'pliny/utils/contentlayer'
 import type { AnyBlog } from '@/lib/posts'
-import { getMessages, type Locale } from '@/lib/i18n'
+import { getMessages, localizePath, type Locale } from '@/lib/i18n'
 import Icon from './Icon'
-import Link from './Link'
+import PrefetchLink from './PrefetchLink'
 import Tag from './Tag'
 
 export type Entry = Pick<CoreContent<AnyBlog>, 'path' | 'date' | 'title' | 'summary' | 'tags'> & {
@@ -58,7 +58,7 @@ export function PostTags({
   return (
     <div className="tags">
       {visible.map((tag) => (
-        <Tag text={tag} key={tag} />
+        <Tag text={tag} key={tag} locale={locale} />
       ))}
       {hiddenCount > 0 && (
         <span className="tag-more" aria-label={t.moreTagsAria(hiddenCount)}>
@@ -79,9 +79,9 @@ export default function PostList({ posts, locale = 'zh' }: { posts: Entry[]; loc
           <div className="entry-body">
             <PostMeta post={post} locale={locale} />
             <h3>
-              <Link className="post-link" href={`/${post.path}`} prefetch={false}>
+              <PrefetchLink className="post-link" href={localizePath(`/${post.path}`, locale)}>
                 {post.title}
-              </Link>
+              </PrefetchLink>
             </h3>
             {post.summary && <p className="summary">{post.summary}</p>}
             <PostTags tags={post.tags} max={5} locale={locale} />
