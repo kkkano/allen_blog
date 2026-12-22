@@ -4,23 +4,21 @@ import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import { useLocale } from './LocaleProvider'
 import type { Locale, Messages } from '@/lib/i18n'
+import {
+  fallbackAttachmentTitle,
+  normalizeMomentImages,
+  resolveAttachmentUrl,
+  type AttachmentType,
+  type Moment,
+  type MomentImage,
+} from '@/lib/moments'
 
-type AttachmentType = 'film' | 'music' | 'book' | 'link'
+export type { Moment, MomentImage }
 
-export type Moment = {
-  id: string
-  body: string
-  body_en: string | null
-  attachment_type: 'film' | 'music' | 'book' | 'link' | null
-  attachment_title: string | null
-  attachment_title_en: string | null
-  attachment_subtitle: string | null
-  attachment_subtitle_en: string | null
-  attachment_url: string | null
-  attachment_image_url: string | null
-  visibility: 'public' | 'private'
-  created_at: string
-}
+type LightboxState = {
+  images: MomentImage[]
+  index: number
+} | null
 
 function formatDate(value: string, locale: Locale) {
   return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'zh-CN', {
@@ -43,6 +41,7 @@ export default function MomentsFeed({
   const [moments, setMoments] = useState<Moment[]>(hasInitial ? initialMoments : [])
   const [loading, setLoading] = useState(!hasInitial)
   const [error, setError] = useState('')
+  const [lightbox, setLightbox] = useState<LightboxState>(null)
 
   useEffect(() => {
     if (hasInitial) return
@@ -51,7 +50,14 @@ export default function MomentsFeed({
       .then(async (response) => {
         const payload = await response.json()
         if (!response.ok) throw new Error(payload.error || t.momentsError)
-        setMoments(payload.moments)
+        setMoments(
+          Array.isArray(payload.moments)
+            ? payload.moments.map((item: Moment) => ({
+                ...item,
+                images: normalizeMomentImages(item.images),
+              }))
+            : []
+        )
       })
       .catch(() => {
         if (!controller.signal.aborted) {
@@ -65,40 +71,201 @@ export default function MomentsFeed({
     return () => controller.abort()
   }, [hasInitial, t.momentsError])
 
+  useEffect(() => {
+    if (!lightbox) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setLightbox(null)
+      } else if (event.key === 'ArrowRight') {
+        setLightbox((prev) =>
+          prev && prev.images.length > 1
+            ? { ...prev, index: (prev.index + 1) % prev.images.length }
+            : prev
+        )
+      } else if (event.key === 'ArrowLeft') {
+        setLightbox((prev) =>
+          prev && prev.images.length > 1
+            ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length }
+            : prev
+        )
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [lightbox])
+
   return (
-    <div className="moments-feed" aria-live="polite">
-      {loading && <p className="moments-state">{t.momentsLoading}</p>}
-      {!loading && error && <p className="moments-state error">{error}</p>}
-      {!loading && !error && moments.length === 0 && (
-        <p className="moments-state">{t.momentsEmpty}</p>
-      )}
-      {!loading &&
-        !error &&
-        moments.map((moment) => (
-          <article className="moment-card" key={moment.id}>
-            <div className="moment-date">
-              <span aria-hidden="true" className="moment-marker" />
-              <time dateTime={moment.created_at}>
-                {formatDate(moment.created_at, displayLocale)}
-              </time>
-            </div>
-            <div className="moment-content">
-              {getMomentText(moment.body, moment.body_en, displayLocale) && (
-                <p className="moment-body">
-                  {getMomentText(moment.body, moment.body_en, displayLocale)}
-                </p>
-              )}
-              {getMomentText(moment.attachment_title, moment.attachment_title_en, displayLocale) &&
-                moment.attachment_type && (
-                  <MomentAttachment
-                    moment={moment}
-                    labels={t.momentsAttachments}
-                    locale={displayLocale}
-                  />
+    <>
+      <div className="moments-feed" aria-live="polite">
+        {loading && <p className="moments-state">{t.momentsLoading}</p>}
+        {!loading && error && <p className="moments-state error">{error}</p>}
+        {!loading && !error && moments.length === 0 && (
+          <p className="moments-state">{t.momentsEmpty}</p>
+        )}
+        {!loading &&
+          !error &&
+          moments.map((moment) => {
+            const images = normalizeMomentImages(moment.images)
+            const bodyText = getMomentText(moment.body, moment.body_en, displayLocale)
+            const hasAttachment =
+              Boolean(moment.attachment_type) &&
+              Boolean(
+                getMomentText(moment.attachment_title, moment.attachment_title_en, displayLocale) ||
+                moment.attachment_url
+              )
+            return (
+              <article className="moment-card" key={moment.id}>
+                <div className="moment-date">
+                  <span aria-hidden="true" className="moment-marker" />
+                  <time dateTime={moment.created_at}>
+                    {formatDate(moment.created_at, displayLocale)}
+                  </time>
+                </div>
+                <div className="moment-content">
+                  {bodyText && <p className="moment-body">{bodyText}</p>}
+                  {images.length > 0 && (
+                    <MomentImageGrid
+                      images={images}
+                      openAria={t.momentImageOpenAria}
+                      onOpen={(index) => setLightbox({ images, index })}
+                    />
+                  )}
+                  {hasAttachment && (
+                    <MomentAttachment
+                      moment={moment}
+                      labels={t.momentsAttachments}
+                      locale={displayLocale}
+                    />
+                  )}
+                </div>
+              </article>
+            )
+          })}
+      </div>
+
+      {lightbox && (
+        <div
+          className="moment-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.momentLightboxCloseAria}
+        >
+          <button
+            type="button"
+            className="moment-lightbox-backdrop"
+            aria-label={t.momentLightboxCloseAria}
+            onClick={() => setLightbox(null)}
+          />
+          <button
+            type="button"
+            className="moment-lightbox-close"
+            aria-label={t.momentLightboxCloseAria}
+            onClick={() => setLightbox(null)}
+          >
+            ×
+          </button>
+          {lightbox.images.length > 1 && (
+            <button
+              type="button"
+              className="moment-lightbox-nav prev"
+              aria-label={t.momentLightboxPrevAria}
+              onClick={() =>
+                setLightbox((prev) =>
+                  prev
+                    ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length }
+                    : null
+                )
+              }
+            >
+              ‹
+            </button>
+          )}
+          <div className="moment-lightbox-stage">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightbox.images[lightbox.index].url}
+              alt={lightbox.images[lightbox.index].alt || ''}
+              className="moment-lightbox-img"
+              referrerPolicy="no-referrer"
+            />
+            {(lightbox.images[lightbox.index].alt || lightbox.images.length > 1) && (
+              <div className="moment-lightbox-caption">
+                {lightbox.images[lightbox.index].alt && (
+                  <span>{lightbox.images[lightbox.index].alt}</span>
                 )}
-            </div>
-          </article>
-        ))}
+                {lightbox.images.length > 1 && (
+                  <span className="moment-lightbox-counter">
+                    {lightbox.index + 1} / {lightbox.images.length}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+          {lightbox.images.length > 1 && (
+            <button
+              type="button"
+              className="moment-lightbox-nav next"
+              aria-label={t.momentLightboxNextAria}
+              onClick={() =>
+                setLightbox((prev) =>
+                  prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null
+                )
+              }
+            >
+              ›
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
+function MomentImageGrid({
+  images,
+  openAria,
+  onOpen,
+}: {
+  images: MomentImage[]
+  openAria: (index: number, total: number) => string
+  onOpen: (index: number) => void
+}) {
+  const layoutClass =
+    images.length === 1
+      ? 'is-single'
+      : images.length === 2
+        ? 'is-two'
+        : images.length === 4
+          ? 'is-four'
+          : 'is-grid'
+
+  return (
+    <div className={`moment-images ${layoutClass}`}>
+      {images.map((image, index) => (
+        <button
+          key={`${image.url}-${index}`}
+          type="button"
+          className="moment-image-tile"
+          aria-label={openAria(index + 1, images.length)}
+          onClick={() => onOpen(index)}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={image.url}
+            alt={image.alt || ''}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+          />
+        </button>
+      ))}
     </div>
   )
 }
@@ -112,23 +279,38 @@ function MomentAttachment({
   labels: Messages['momentsAttachments']
   locale: Locale
 }) {
+  const [imgFailed, setImgFailed] = useState(false)
   const type = moment.attachment_type
-  const title = getMomentText(moment.attachment_title, moment.attachment_title_en, locale)
+  const resolvedUrl = resolveAttachmentUrl(
+    moment.attachment_url,
+    moment.attachment_title,
+    moment.attachment_title_en
+  )
+  const rawTitle = getMomentText(moment.attachment_title, moment.attachment_title_en, locale)
+  const title = rawTitle || (resolvedUrl ? fallbackAttachmentTitle(resolvedUrl) : '')
   const subtitle = getMomentText(moment.attachment_subtitle, moment.attachment_subtitle_en, locale)
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [moment.attachment_image_url])
+
   if (!type || !title) return null
+
+  const showCoverImage = Boolean(moment.attachment_image_url) && !imgFailed
 
   const card = (
     <>
-      {moment.attachment_image_url ? (
+      {showCoverImage ? (
         <Image
           unoptimized
           width={82}
           height={98}
           className="moment-attachment-image"
-          src={moment.attachment_image_url}
+          src={moment.attachment_image_url as string}
           alt=""
           loading="lazy"
           referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
         />
       ) : (
         <span className={`moment-attachment-mark ${type}`} aria-hidden="true">
@@ -140,7 +322,7 @@ function MomentAttachment({
         <strong>{title}</strong>
         {subtitle && <span>{subtitle}</span>}
       </span>
-      {moment.attachment_url && (
+      {resolvedUrl && (
         <svg viewBox="0 0 20 20" aria-hidden="true" className="moment-external-icon">
           <path d="M11 3h6v6M17 3 9 11" />
           <path d="M15 11v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" />
@@ -149,10 +331,10 @@ function MomentAttachment({
     </>
   )
 
-  return moment.attachment_url ? (
+  return resolvedUrl ? (
     <a
       className={`moment-attachment ${type}`}
-      href={moment.attachment_url}
+      href={resolvedUrl}
       target="_blank"
       rel="noopener noreferrer"
     >

@@ -2457,6 +2457,145 @@ html:has(dialog[open]) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.moment-images {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 540px);
+  margin-top: 14px;
+}
+.moment-images.is-single {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 460px);
+}
+.moment-images.is-two,
+.moment-images.is-four {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.moment-images.is-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.moment-image-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--faint);
+  cursor: zoom-in;
+  transition:
+    transform 0.22s var(--swing),
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.moment-image-tile:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.moment-image-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.moment-images.is-single .moment-image-tile img {
+  max-height: 440px;
+  height: auto;
+  object-fit: cover;
+}
+.moment-images.is-two .moment-image-tile {
+  aspect-ratio: 4 / 3;
+}
+.moment-images.is-four .moment-image-tile,
+.moment-images.is-grid .moment-image-tile {
+  aspect-ratio: 1 / 1;
+}
+.moment-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.moment-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  border: 0;
+  padding: 0;
+  background: rgba(10, 10, 14, 0.88);
+  backdrop-filter: blur(8px);
+  cursor: zoom-out;
+}
+.moment-lightbox-stage {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: min(92vw, 1120px);
+  max-height: 88vh;
+}
+.moment-lightbox-img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(88vh - 44px);
+  border-radius: 12px;
+  object-fit: contain;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+.moment-lightbox-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 13px;
+}
+.moment-lightbox-counter {
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
+}
+.moment-lightbox-close,
+.moment-lightbox-nav {
+  position: fixed;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(20, 20, 28, 0.65);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 0.18s,
+    transform 0.18s;
+}
+.moment-lightbox-close:hover,
+.moment-lightbox-nav:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.moment-lightbox-close {
+  top: 20px;
+  right: 20px;
+}
+.moment-lightbox-nav {
+  top: 50%;
+  transform: translateY(-50%);
+}
+.moment-lightbox-nav.prev {
+  left: 20px;
+}
+.moment-lightbox-nav.next {
+  right: 20px;
+}
 .moment-attachment {
   display: flex;
   align-items: center;
@@ -2620,6 +2759,19 @@ html:has(dialog[open]) {
   }
   .moment-body {
     font-size: 14px;
+  }
+  .moment-images {
+    gap: 6px;
+    margin-top: 11px;
+  }
+  .moment-lightbox {
+    padding: 14px;
+  }
+  .moment-lightbox-nav.prev {
+    left: 10px;
+  }
+  .moment-lightbox-nav.next {
+    right: 10px;
   }
   .moment-attachment {
     min-height: 85px;
@@ -3010,7 +3162,6 @@ html:has(dialog[open]) {
     width: 100%;
   }
 }
-
 
 /* =========================================================
    Mobile & long-article rendering optimizations

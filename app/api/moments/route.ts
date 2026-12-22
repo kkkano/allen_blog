@@ -1,5 +1,12 @@
 import { requireAdmin } from '@/lib/adminAuth'
 import { database } from '@/lib/db'
+import {
+  fallbackAttachmentTitle,
+  MAX_MOMENT_IMAGES,
+  normalizeMomentImages,
+  parseHttpUrl,
+  type MomentImage,
+} from '@/lib/moments'
 import { isPlainObject, safeHttpUrl, isSameOrigin } from '@/lib/requestValidation'
 import { revalidatePath } from 'next/cache'
 import { NextResponse } from 'next/server'
@@ -23,6 +30,7 @@ type ParsedAttachment = {
 type ParsedMomentInput = {
   body: string
   bodyEn: string | null
+  images: MomentImage[]
   visibility: string
   attachment: ParsedAttachment | null
 }
@@ -33,6 +41,13 @@ function databaseUnavailable() {
 
 function isValidUuid(id: unknown): id is string {
   return typeof id === 'string' && uuidPattern.test(id)
+}
+
+function formatMomentRow(row: Record<string, unknown>) {
+  return {
+    ...row,
+    images: normalizeMomentImages(row.images),
+  }
 }
 
 function parseMomentInput(
@@ -47,6 +62,51 @@ function parseMomentInput(
     return { error: NextResponse.json({ error: '英文正文最多 3000 个字符。' }, { status: 400 }) }
   }
 
+  const images: MomentImage[] = []
+  if (payload.images !== undefined && payload.images !== null) {
+    if (!Array.isArray(payload.images)) {
+      return { error: NextResponse.json({ error: '配图格式不正确。' }, { status: 400 }) }
+    }
+    if (payload.images.length > MAX_MOMENT_IMAGES) {
+      return {
+        error: NextResponse.json(
+          { error: `最多添加 ${MAX_MOMENT_IMAGES} 张配图。` },
+          { status: 400 }
+        ),
+      }
+    }
+    for (const item of payload.images) {
+      let rawUrl: unknown
+      let rawAlt: unknown
+      if (typeof item === 'string') {
+        rawUrl = item
+      } else if (isPlainObject(item)) {
+        rawUrl = item.url
+        rawAlt = item.alt
+      } else {
+        return { error: NextResponse.json({ error: '配图格式不正确。' }, { status: 400 }) }
+      }
+
+      const cleanImageUrl = safeHttpUrl(rawUrl)
+      if (!cleanImageUrl) {
+        return {
+          error: NextResponse.json(
+            { error: '配图地址必须是有效的 HTTP 或 HTTPS 地址。' },
+            { status: 400 }
+          ),
+        }
+      }
+      if (rawAlt !== undefined && rawAlt !== null && typeof rawAlt !== 'string') {
+        return { error: NextResponse.json({ error: '图片说明格式不正确。' }, { status: 400 }) }
+      }
+      const alt = typeof rawAlt === 'string' ? rawAlt.trim() : ''
+      if (alt.length > 200) {
+        return { error: NextResponse.json({ error: '图片说明最多 200 个字符。' }, { status: 400 }) }
+      }
+      images.push(alt ? { url: cleanImageUrl, alt } : { url: cleanImageUrl })
+    }
+  }
+
   let attachment: ParsedAttachment | null = null
 
   if (payload.attachment !== undefined && payload.attachment !== null) {
@@ -55,23 +115,18 @@ function parseMomentInput(
     }
 
     const { type, title, titleEn, subtitle, subtitleEn, url, imageUrl } = payload.attachment
-    const normalizedTitle = typeof title === 'string' ? title.trim() : ''
-    const normalizedTitleEn = typeof titleEn === 'string' ? titleEn.trim() : ''
-    if (
-      typeof type !== 'string' ||
-      !attachmentTypes.has(type) ||
-      (!normalizedTitle && !normalizedTitleEn) ||
-      normalizedTitle.length > 160 ||
-      normalizedTitleEn.length > 160
-    ) {
-      return {
-        error: NextResponse.json({ error: '请填写有效的卡片类型和标题。' }, { status: 400 }),
-      }
+    if (typeof type !== 'string' || !attachmentTypes.has(type)) {
+      return { error: NextResponse.json({ error: '请选择有效的卡片类型。' }, { status: 400 }) }
     }
 
-    const cleanUrl = url ? safeHttpUrl(url) : null
-    const cleanImageUrl = imageUrl ? safeHttpUrl(imageUrl) : null
-    if ((url && !cleanUrl) || (imageUrl && !cleanImageUrl)) {
+    const normalizedTitle = typeof title === 'string' ? title.trim() : ''
+    const normalizedTitleEn = typeof titleEn === 'string' ? titleEn.trim() : ''
+    const rawUrl = typeof url === 'string' ? url.trim() : ''
+    const rawImageUrl = typeof imageUrl === 'string' ? imageUrl.trim() : ''
+
+    const cleanUrl = rawUrl ? safeHttpUrl(rawUrl) : null
+    const cleanImageUrl = rawImageUrl ? safeHttpUrl(rawImageUrl) : null
+    if ((rawUrl && !cleanUrl) || (rawImageUrl && !cleanImageUrl)) {
       return {
         error: NextResponse.json(
           { error: '链接和封面必须是有效的 HTTP 或 HTTPS 地址。' },
@@ -79,16 +134,33 @@ function parseMomentInput(
         ),
       }
     }
+
+    // If user pasted a URL into title and left url blank, promote it so the card is clickable.
+    const inferredUrl =
+      cleanUrl ??
+      (normalizedTitle ? parseHttpUrl(normalizedTitle) : null) ??
+      (normalizedTitleEn ? parseHttpUrl(normalizedTitleEn) : null)
+
+    const resolvedTitle =
+      normalizedTitle ||
+      normalizedTitleEn ||
+      (inferredUrl ? fallbackAttachmentTitle(inferredUrl) : '')
+
+    if (!resolvedTitle) {
+      return {
+        error: NextResponse.json({ error: '请填写卡片标题或跳转链接。' }, { status: 400 }),
+      }
+    }
+    if (normalizedTitle.length > 160 || normalizedTitleEn.length > 160) {
+      return {
+        error: NextResponse.json({ error: '卡片标题最多 160 个字符。' }, { status: 400 }),
+      }
+    }
     if (subtitle !== undefined && subtitle !== null && typeof subtitle !== 'string') {
       return { error: NextResponse.json({ error: '卡片说明格式不正确。' }, { status: 400 }) }
     }
     if (titleEn !== undefined && titleEn !== null && typeof titleEn !== 'string') {
       return { error: NextResponse.json({ error: '英文卡片标题格式不正确。' }, { status: 400 }) }
-    }
-    if (typeof titleEn === 'string' && titleEn.trim().length > 160) {
-      return {
-        error: NextResponse.json({ error: '英文卡片标题最多 160 个字符。' }, { status: 400 }),
-      }
     }
     if (typeof subtitle === 'string' && subtitle.trim().length > 240) {
       return { error: NextResponse.json({ error: '卡片说明最多 240 个字符。' }, { status: 400 }) }
@@ -104,18 +176,21 @@ function parseMomentInput(
 
     attachment = {
       type,
-      title: normalizedTitle || normalizedTitleEn,
+      title: resolvedTitle,
       titleEn: normalizedTitleEn || null,
       subtitle: typeof subtitle === 'string' ? subtitle.trim() || null : null,
       subtitleEn: typeof subtitleEn === 'string' ? subtitleEn.trim() || null : null,
-      url: cleanUrl,
+      url: inferredUrl,
       imageUrl: cleanImageUrl,
     }
   }
 
-  if (!body && !bodyEn && !attachment) {
+  if (!body && !bodyEn && images.length === 0 && !attachment) {
     return {
-      error: NextResponse.json({ error: '写点正文或添加一张分享卡片。' }, { status: 400 }),
+      error: NextResponse.json(
+        { error: '写点正文、配张图片或添加一张分享卡片。' },
+        { status: 400 }
+      ),
     }
   }
 
@@ -124,7 +199,7 @@ function parseMomentInput(
     return { error: NextResponse.json({ error: '请确认片刻的可见范围。' }, { status: 400 }) }
   }
 
-  return { data: { body, bodyEn: bodyEn || null, visibility, attachment } }
+  return { data: { body, bodyEn: bodyEn || null, images, visibility, attachment } }
 }
 
 export async function GET(request: Request) {
@@ -136,7 +211,7 @@ export async function GET(request: Request) {
   if (!database) return databaseUnavailable()
   try {
     const rows = await database`
-      SELECT id::text, body, body_en, attachment_type, attachment_title, attachment_title_en,
+      SELECT id::text, body, body_en, images, attachment_type, attachment_title, attachment_title_en,
              attachment_subtitle, attachment_subtitle_en,
              attachment_url, attachment_image_url, visibility, created_at
       FROM moments
@@ -145,7 +220,7 @@ export async function GET(request: Request) {
       LIMIT 100
     `
     return NextResponse.json(
-      { moments: rows },
+      { moments: rows.map((row) => formatMomentRow(row as Record<string, unknown>)) },
       { headers: { 'Cache-Control': 'private, no-store' } }
     )
   } catch {
@@ -172,13 +247,15 @@ export async function POST(request: Request) {
 
   const parsedInput = parseMomentInput(payload)
   if ('error' in parsedInput) return parsedInput.error
-  const { body, bodyEn, visibility, attachment } = parsedInput.data
+  const { body, bodyEn, images, visibility, attachment } = parsedInput.data
+  const imagesJson = JSON.stringify(images)
 
   try {
     const [moment] = await database`
       INSERT INTO moments (
         body,
         body_en,
+        images,
         attachment_type,
         attachment_title,
         attachment_title_en,
@@ -191,6 +268,7 @@ export async function POST(request: Request) {
       VALUES (
         ${body},
         ${bodyEn},
+        ${imagesJson}::jsonb,
         ${attachment?.type ?? null},
         ${attachment?.title ?? null},
         ${attachment?.titleEn ?? null},
@@ -204,6 +282,7 @@ export async function POST(request: Request) {
         id::text,
         body,
         body_en,
+        images,
         attachment_type,
         attachment_title,
         attachment_title_en,
@@ -216,7 +295,10 @@ export async function POST(request: Request) {
     `
     revalidatePath('/moments')
     revalidatePath('/en/moments')
-    return NextResponse.json({ moment }, { status: 201 })
+    return NextResponse.json(
+      { moment: formatMomentRow(moment as Record<string, unknown>) },
+      { status: 201 }
+    )
   } catch {
     return NextResponse.json({ error: '保存失败，请稍后重试。' }, { status: 503 })
   }
@@ -246,7 +328,8 @@ export async function PATCH(request: Request) {
 
   const parsedInput = parseMomentInput(payload)
   if ('error' in parsedInput) return parsedInput.error
-  const { body, bodyEn, visibility, attachment } = parsedInput.data
+  const { body, bodyEn, images, visibility, attachment } = parsedInput.data
+  const imagesJson = JSON.stringify(images)
 
   try {
     const updated = await database`
@@ -254,6 +337,7 @@ export async function PATCH(request: Request) {
       SET
         body = ${body},
         body_en = ${bodyEn},
+        images = ${imagesJson}::jsonb,
         attachment_type = ${attachment?.type ?? null},
         attachment_title = ${attachment?.title ?? null},
         attachment_title_en = ${attachment?.titleEn ?? null},
@@ -267,6 +351,7 @@ export async function PATCH(request: Request) {
         id::text,
         body,
         body_en,
+        images,
         attachment_type,
         attachment_title,
         attachment_title_en,
@@ -282,7 +367,9 @@ export async function PATCH(request: Request) {
     }
     revalidatePath('/moments')
     revalidatePath('/en/moments')
-    return NextResponse.json({ moment: updated[0] })
+    return NextResponse.json({
+      moment: formatMomentRow(updated[0] as Record<string, unknown>),
+    })
   } catch {
     return NextResponse.json({ error: '更新失败，请稍后重试。' }, { status: 503 })
   }

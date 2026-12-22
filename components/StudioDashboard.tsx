@@ -1,30 +1,35 @@
 'use client'
 
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ChangeEvent,
+  ClipboardEvent,
+  DragEvent,
+  FormEvent,
+  KeyboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import Image from 'next/image'
 import Link from '@/components/Link'
+import {
+  fallbackAttachmentTitle,
+  MAX_MOMENT_IMAGES,
+  normalizeMomentImages,
+  parseHttpUrl,
+  resolveAttachmentUrl,
+  type AttachmentType,
+  type Moment,
+  type MomentImage,
+  type MomentVisibility as Visibility,
+} from '@/lib/moments'
 
-type AttachmentType = 'film' | 'music' | 'book' | 'link'
-type Visibility = 'public' | 'private'
 type EventType = 'page_view' | 'page_time' | 'click' | 'newsletter_submit'
 type DaysRange = 7 | 30 | 90
 type MomentFilter = 'all' | Visibility
 type EventFilter = 'all' | EventType
-
-type Moment = {
-  id: string
-  body: string
-  body_en: string | null
-  attachment_type: AttachmentType | null
-  attachment_title: string | null
-  attachment_title_en: string | null
-  attachment_subtitle: string | null
-  attachment_subtitle_en: string | null
-  attachment_url: string | null
-  attachment_image_url: string | null
-  visibility: Visibility
-  created_at: string
-}
 
 type AnalyticsEvent = {
   id: string
@@ -141,12 +146,87 @@ function formatDuration(value: number) {
 }
 
 function isHttpUrl(value: string) {
+  return Boolean(parseHttpUrl(value))
+}
+
+async function prepareImageForUpload(file: File): Promise<File> {
+  // Keep animated GIFs intact.
+  if (file.type === 'image/gif') return file
+
+  const maxDimension = 2200
+  const maxRawBytes = 1.2 * 1024 * 1024
+
   try {
-    const parsed = new URL(value.trim())
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+    const objectUrl = URL.createObjectURL(file)
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const element = new window.Image()
+        element.onload = () => resolve(element)
+        element.onerror = () => reject(new Error('decode failed'))
+        element.src = objectUrl
+      })
+
+      const largestSide = Math.max(img.naturalWidth, img.naturalHeight)
+      if (largestSide <= maxDimension && file.size <= maxRawBytes) {
+        return file
+      }
+
+      const scale = largestSide > maxDimension ? maxDimension / largestSide : 1
+      const width = Math.max(1, Math.round(img.naturalWidth * scale))
+      const height = Math.max(1, Math.round(img.naturalHeight * scale))
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return file
+      ctx.drawImage(img, 0, 0, width, height)
+
+      const targetType = file.type === 'image/png' ? 'image/webp' : 'image/webp'
+      let blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, targetType, 0.86)
+      )
+      if (!blob) {
+        blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, 'image/jpeg', 0.86)
+        )
+      }
+      if (!blob || blob.size >= file.size) return file
+      const ext = blob.type === 'image/jpeg' ? 'jpg' : 'webp'
+      const baseName = file.name.replace(/\.[^.]+$/, '') || 'image'
+      return new File([blob], `${baseName}.${ext}`, { type: blob.type })
+    } finally {
+      URL.revokeObjectURL(objectUrl)
+    }
   } catch {
-    return false
+    return file
   }
+}
+
+class UploadRequestError extends Error {
+  code?: string
+  constructor(message: string, code?: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+async function uploadImageFile(file: File): Promise<string> {
+  const prepared = await prepareImageForUpload(file)
+  const formData = new FormData()
+  formData.append('file', prepared)
+
+  const response = await fetch('/api/moments/upload', {
+    method: 'POST',
+    body: formData,
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok || typeof payload.url !== 'string') {
+    throw new UploadRequestError(
+      errorMessage(payload, '图片上传失败，请稍后重试。'),
+      typeof payload.code === 'string' ? payload.code : undefined
+    )
+  }
+  return payload.url
 }
 
 export default function StudioDashboard() {
@@ -206,7 +286,10 @@ export default function StudioDashboard() {
     if (!response.ok) {
       throw new Error(errorMessage(payload, '暂时无法读取片刻。'))
     }
-    return payload.moments as Moment[]
+    return (payload.moments as Moment[]).map((item) => ({
+      ...item,
+      images: normalizeMomentImages(item.images),
+    }))
   }, [])
 
   const refreshData = useCallback(
@@ -457,7 +540,7 @@ export default function StudioDashboard() {
               <p>
                 {editingMoment
                   ? `正在修改 ${formatTime(editingMoment.created_at)} 的片刻，保存后保留原发布时间。`
-                  : '可以只写一句，也可以附上一张书影音或链接卡片。'}
+                  : '可以只写一句、直接配几张图，也可以附上一张书影音或链接卡片。'}
               </p>
             </div>
             {editingMoment && (
@@ -699,6 +782,13 @@ function MomentComposer({
 }) {
   const [body, setBody] = useState('')
   const [bodyEn, setBodyEn] = useState('')
+  const [images, setImages] = useState<MomentImage[]>([])
+  const [uploadingCount, setUploadingCount] = useState(0)
+  const [imageHint, setImageHint] = useState('')
+  const [showImageUrlInput, setShowImageUrlInput] = useState(false)
+  const [imageUrlDraft, setImageUrlDraft] = useState('')
+  const [isDraggingImages, setIsDraggingImages] = useState(false)
+
   const [withAttachment, setWithAttachment] = useState(false)
   const [type, setType] = useState<AttachmentType>('link')
   const [title, setTitle] = useState('')
@@ -708,18 +798,40 @@ function MomentComposer({
   const [url, setUrl] = useState('')
   const [imageUrl, setImageUrl] = useState('')
   const [previewImgError, setPreviewImgError] = useState(false)
+  const [previewLoading, setPreviewLoading] = useState(false)
+  const [previewHint, setPreviewHint] = useState('')
+  const [uploadingCover, setUploadingCover] = useState(false)
+
   const [visibility, setVisibility] = useState<Visibility>('public')
   const [saving, setSaving] = useState(false)
 
   const formRef = useRef<HTMLFormElement>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const coverInputRef = useRef<HTMLInputElement>(null)
+  const previewReqIdRef = useRef(0)
   const isEditing = Boolean(editingMoment)
 
   const trimmedBody = body.trim()
+  const trimmedBodyEn = bodyEn.trim()
   const trimmedTitle = title.trim()
-  const canSubmit = !saving && (Boolean(trimmedBody) || (withAttachment && Boolean(trimmedTitle)))
+  const trimmedTitleEn = titleEn.trim()
+  const resolvedDraftUrl = resolveAttachmentUrl(url, title, titleEn)
+  const previewTitle =
+    trimmedTitle ||
+    trimmedTitleEn ||
+    (resolvedDraftUrl ? fallbackAttachmentTitle(resolvedDraftUrl) : '')
+  const hasValidAttachmentDraft = Boolean(trimmedTitle || trimmedTitleEn || resolvedDraftUrl)
+  const isUploading = uploadingCount > 0 || uploadingCover
+  const canSubmit =
+    !saving &&
+    !isUploading &&
+    (Boolean(trimmedBody) ||
+      Boolean(trimmedBodyEn) ||
+      images.length > 0 ||
+      (withAttachment && hasValidAttachmentDraft))
   const remainingWarning = body.length >= MAX_BODY_LENGTH - 300
   const activeOption = attachmentOptions.find((item) => item.value === type) ?? attachmentOptions[0]
-  const hasAttachmentDraft = Boolean(title || subtitle || url || imageUrl)
+  const hasAttachmentDraft = Boolean(title || titleEn || subtitle || subtitleEn || url || imageUrl)
 
   useEffect(() => {
     setPreviewImgError(false)
@@ -729,21 +841,41 @@ function MomentComposer({
     if (editingMoment) {
       setBody(editingMoment.body)
       setBodyEn(editingMoment.body_en ?? '')
-      const hasCard = Boolean(editingMoment.attachment_type && editingMoment.attachment_title)
+      setImages(normalizeMomentImages(editingMoment.images))
+      setImageHint('')
+      setShowImageUrlInput(false)
+      setImageUrlDraft('')
+      const hasCard = Boolean(
+        editingMoment.attachment_type &&
+        (editingMoment.attachment_title ||
+          editingMoment.attachment_title_en ||
+          editingMoment.attachment_url)
+      )
       setWithAttachment(hasCard)
       setType(editingMoment.attachment_type ?? 'link')
       setTitle(editingMoment.attachment_title ?? '')
       setTitleEn(editingMoment.attachment_title_en ?? '')
       setSubtitle(editingMoment.attachment_subtitle ?? '')
       setSubtitleEn(editingMoment.attachment_subtitle_en ?? '')
-      setUrl(editingMoment.attachment_url ?? '')
+      setUrl(
+        resolveAttachmentUrl(
+          editingMoment.attachment_url,
+          editingMoment.attachment_title,
+          editingMoment.attachment_title_en
+        ) ?? ''
+      )
       setImageUrl(editingMoment.attachment_image_url ?? '')
       setVisibility(editingMoment.visibility)
       setPreviewImgError(false)
+      setPreviewHint('')
       return
     }
     setBody('')
     setBodyEn('')
+    setImages([])
+    setImageHint('')
+    setShowImageUrlInput(false)
+    setImageUrlDraft('')
     setWithAttachment(false)
     setType('link')
     setTitle('')
@@ -754,6 +886,7 @@ function MomentComposer({
     setImageUrl('')
     setVisibility('public')
     setPreviewImgError(false)
+    setPreviewHint('')
   }, [editingMoment])
 
   function clearAttachmentFields() {
@@ -764,6 +897,210 @@ function MomentComposer({
     setUrl('')
     setImageUrl('')
     setPreviewImgError(false)
+    setPreviewHint('')
+  }
+
+  async function handleUploadFiles(fileList: FileList | File[]) {
+    const files = Array.from(fileList).filter((file) => file.type.startsWith('image/'))
+    if (files.length === 0) return
+
+    const remainingSlots = MAX_MOMENT_IMAGES - images.length
+    if (remainingSlots <= 0) {
+      setImageHint(`最多添加 ${MAX_MOMENT_IMAGES} 张配图。`)
+      return
+    }
+
+    const batch = files.slice(0, remainingSlots)
+    if (files.length > remainingSlots) {
+      setImageHint(`已选取前 ${remainingSlots} 张（单条最多 ${MAX_MOMENT_IMAGES} 张）。`)
+    } else {
+      setImageHint('')
+    }
+
+    setUploadingCount((prev) => prev + batch.length)
+    try {
+      const results = await Promise.allSettled(batch.map((file) => uploadImageFile(file)))
+      const uploaded: MomentImage[] = []
+      let firstError = ''
+      let blobUnconfigured = false
+
+      for (const result of results) {
+        if (result.status === 'fulfilled') {
+          uploaded.push({ url: result.value })
+        } else {
+          if (!firstError && result.reason instanceof Error) {
+            firstError = result.reason.message
+          }
+          if (
+            result.reason instanceof UploadRequestError &&
+            result.reason.code === 'BLOB_UNCONFIGURED'
+          ) {
+            blobUnconfigured = true
+          }
+        }
+      }
+
+      if (uploaded.length > 0) {
+        setImages((prev) => [...prev, ...uploaded].slice(0, MAX_MOMENT_IMAGES))
+      }
+      if (firstError) {
+        setImageHint(firstError)
+        if (blobUnconfigured) setShowImageUrlInput(true)
+      }
+    } finally {
+      setUploadingCount((prev) => Math.max(0, prev - batch.length))
+    }
+  }
+
+  function handleFileInputChange(event: ChangeEvent<HTMLInputElement>) {
+    if (event.target.files && event.target.files.length > 0) {
+      void handleUploadFiles(event.target.files)
+    }
+    event.target.value = ''
+  }
+
+  function handleAddImageUrl() {
+    const clean = parseHttpUrl(imageUrlDraft)
+    if (!clean) {
+      setImageHint('请输入有效的 HTTP 或 HTTPS 图片地址。')
+      return
+    }
+    if (images.length >= MAX_MOMENT_IMAGES) {
+      setImageHint(`最多添加 ${MAX_MOMENT_IMAGES} 张配图。`)
+      return
+    }
+    setImages((prev) => [...prev, { url: clean }])
+    setImageUrlDraft('')
+    setImageHint('')
+  }
+
+  function handleRemoveImage(index: number) {
+    setImages((prev) => prev.filter((_, idx) => idx !== index))
+    setImageHint('')
+  }
+
+  function handleMoveImage(index: number, delta: -1 | 1) {
+    setImages((prev) => {
+      const target = index + delta
+      if (target < 0 || target >= prev.length) return prev
+      const next = [...prev]
+      const [moved] = next.splice(index, 1)
+      next.splice(target, 0, moved)
+      return next
+    })
+  }
+
+  function handleImageDragOver(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    if (!isDraggingImages) setIsDraggingImages(true)
+  }
+
+  function handleImageDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setIsDraggingImages(false)
+    }
+  }
+
+  function handleImageDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    setIsDraggingImages(false)
+    if (event.dataTransfer.files?.length) {
+      void handleUploadFiles(event.dataTransfer.files)
+    }
+  }
+
+  function handleClipboardImagePaste(event: ClipboardEvent<HTMLElement>) {
+    const items = event.clipboardData?.items
+    if (!items) return
+    const pastedFiles: File[] = []
+    for (const item of Array.from(items)) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (file) pastedFiles.push(file)
+      }
+    }
+    if (pastedFiles.length > 0) {
+      event.preventDefault()
+      void handleUploadFiles(pastedFiles)
+    }
+  }
+
+  async function handleFetchPreview(targetUrl: string, { overwrite }: { overwrite: boolean }) {
+    const clean = parseHttpUrl(targetUrl)
+    if (!clean) {
+      if (overwrite) setPreviewHint('请先填写有效的 https:// 链接再解析。')
+      return
+    }
+    const reqId = ++previewReqIdRef.current
+    setPreviewLoading(true)
+    setPreviewHint('正在解析链接标题与封面…')
+
+    try {
+      const response = await fetch('/api/moments/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: clean }),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (reqId !== previewReqIdRef.current) return
+
+      if (!response.ok || !payload.preview) {
+        setPreviewHint(errorMessage(payload, '解析失败，可以直接手动填写标题或封面。'))
+        return
+      }
+
+      const preview = payload.preview as {
+        url?: string
+        title?: string
+        subtitle?: string | null
+        imageUrl?: string | null
+      }
+
+      if (preview.title && (overwrite || !title.trim())) {
+        setTitle(preview.title)
+      }
+      if (preview.subtitle && (overwrite || !subtitle.trim())) {
+        setSubtitle(preview.subtitle)
+      }
+      if (preview.imageUrl && (overwrite || !imageUrl.trim())) {
+        setImageUrl(preview.imageUrl)
+        setPreviewImgError(false)
+      }
+
+      if (typeof payload.message === 'string' && payload.message) {
+        setPreviewHint(payload.message)
+      } else if (preview.imageUrl) {
+        setPreviewHint('已自动填充标题与封面，可按需微调。')
+      } else {
+        setPreviewHint('已解析标题，目标页面未提供封面图，可手动上传或贴图。')
+      }
+    } catch {
+      if (reqId === previewReqIdRef.current) {
+        setPreviewHint('网络请求失败，可以直接手动填写标题或封面。')
+      }
+    } finally {
+      if (reqId === previewReqIdRef.current) {
+        setPreviewLoading(false)
+      }
+    }
+  }
+
+  async function handleCoverUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !file.type.startsWith('image/')) return
+    setUploadingCover(true)
+    setPreviewHint('正在上传封面…')
+    try {
+      const uploadedUrl = await uploadImageFile(file)
+      setImageUrl(uploadedUrl)
+      setPreviewImgError(false)
+      setPreviewHint('封面已上传。')
+    } catch (err) {
+      setPreviewHint(err instanceof Error ? err.message : '封面上传失败。')
+    } finally {
+      setUploadingCover(false)
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -771,6 +1108,20 @@ function MomentComposer({
     if (!canSubmit) return
     onError('')
     setSaving(true)
+
+    const effectiveAttachment =
+      withAttachment && hasValidAttachmentDraft
+        ? {
+            type,
+            title:
+              trimmedTitle || (resolvedDraftUrl ? fallbackAttachmentTitle(resolvedDraftUrl) : ''),
+            titleEn: trimmedTitleEn,
+            subtitle,
+            subtitleEn,
+            url: resolvedDraftUrl ?? '',
+            imageUrl,
+          }
+        : null
 
     try {
       const mode = editingMoment ? 'update' : 'create'
@@ -781,10 +1132,9 @@ function MomentComposer({
           id: editingMoment?.id,
           body,
           bodyEn,
+          images,
           visibility,
-          attachment: withAttachment
-            ? { type, title, titleEn, subtitle, subtitleEn, url, imageUrl }
-            : null,
+          attachment: effectiveAttachment,
         }),
       })
       const payload = await response.json()
@@ -798,6 +1148,11 @@ function MomentComposer({
       const savedVisibility = visibility
       if (!editingMoment) {
         setBody('')
+        setBodyEn('')
+        setImages([])
+        setImageHint('')
+        setShowImageUrlInput(false)
+        setImageUrlDraft('')
         setWithAttachment(false)
         clearAttachmentFields()
       }
@@ -838,9 +1193,10 @@ function MomentComposer({
           value={body}
           onChange={(event) => setBody(event.target.value)}
           onKeyDown={handleTextareaKeyDown}
+          onPaste={handleClipboardImagePaste}
           maxLength={MAX_BODY_LENGTH}
           rows={5}
-          placeholder="此刻，在想什么？"
+          placeholder="此刻，在想什么？（支持直接 Ctrl/⌘+V 粘贴图片）"
         />
       </div>
 
@@ -858,9 +1214,126 @@ function MomentComposer({
           value={bodyEn}
           onChange={(event) => setBodyEn(event.target.value)}
           maxLength={MAX_BODY_LENGTH}
-          rows={5}
+          rows={4}
           placeholder="English version for /en/moments"
         />
+      </div>
+
+      <div
+        className={`studio-images-box${isDraggingImages ? ' is-dragging' : ''}`}
+        onDragOver={handleImageDragOver}
+        onDragLeave={handleImageDragLeave}
+        onDrop={handleImageDrop}
+        onPaste={handleClipboardImagePaste}
+      >
+        <div className="studio-images-head">
+          <div className="studio-images-title">
+            <strong>配图</strong>
+            <small>
+              {images.length > 0
+                ? `已添加 ${images.length} / ${MAX_MOMENT_IMAGES} 张 · 无需标题`
+                : '支持多图上传、拖拽或粘贴截图（最多 9 张，无需标题）'}
+            </small>
+          </div>
+          <div className="studio-images-actions">
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={handleFileInputChange}
+            />
+            <button
+              type="button"
+              className="studio-secondary studio-compact-btn"
+              disabled={images.length >= MAX_MOMENT_IMAGES || uploadingCount > 0}
+              onClick={() => imageInputRef.current?.click()}
+            >
+              {uploadingCount > 0 ? `上传中 (${uploadingCount})…` : '上传图片'}
+            </button>
+            <button
+              type="button"
+              className="studio-text-action"
+              onClick={() => setShowImageUrlInput((prev) => !prev)}
+            >
+              {showImageUrlInput ? '收起链接' : '贴图片链接'}
+            </button>
+          </div>
+        </div>
+
+        {showImageUrlInput && (
+          <div className="studio-inline-input-row">
+            <input
+              type="url"
+              value={imageUrlDraft}
+              onChange={(event) => setImageUrlDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  handleAddImageUrl()
+                }
+              }}
+              placeholder="粘贴公开图片 URL（https://…）"
+            />
+            <button
+              type="button"
+              className="studio-secondary studio-compact-btn"
+              disabled={!imageUrlDraft.trim() || images.length >= MAX_MOMENT_IMAGES}
+              onClick={handleAddImageUrl}
+            >
+              添加
+            </button>
+          </div>
+        )}
+
+        {imageHint && <p className="studio-inline-hint">{imageHint}</p>}
+
+        {(images.length > 0 || uploadingCount > 0) && (
+          <div className="studio-image-grid">
+            {images.map((item, index) => (
+              <div className="studio-image-thumb" key={`${item.url}-${index}`}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={item.url} alt={item.alt || ''} referrerPolicy="no-referrer" />
+                <div className="studio-image-thumb-controls">
+                  {images.length > 1 && (
+                    <div className="studio-image-order">
+                      <button
+                        type="button"
+                        aria-label="前移图片"
+                        disabled={index === 0}
+                        onClick={() => handleMoveImage(index, -1)}
+                      >
+                        ‹
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="后移图片"
+                        disabled={index === images.length - 1}
+                        onClick={() => handleMoveImage(index, 1)}
+                      >
+                        ›
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="studio-image-remove"
+                    aria-label="移除图片"
+                    onClick={() => handleRemoveImage(index)}
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            ))}
+            {Array.from({ length: uploadingCount }).map((_, idx) => (
+              <div className="studio-image-thumb is-uploading" key={`uploading-${idx}`}>
+                <span>上传中…</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="studio-attachment-box">
@@ -873,7 +1346,7 @@ function MomentComposer({
         >
           <span className="studio-switch-copy">
             <strong>附加书影音或链接卡片</strong>
-            <small>附带电影、音乐、书籍或外部链接卡片</small>
+            <small>贴入链接自动读取标题与封面，附带电影、音乐、书籍或网页卡片</small>
           </span>
           <span className="studio-switch-track" aria-hidden="true">
             <span className="studio-switch-thumb" />
@@ -912,12 +1385,41 @@ function MomentComposer({
               )}
             </div>
 
+            <div className="studio-field">
+              <label htmlFor="studio-attachment-url">
+                <span>跳转链接（粘贴链接可自动解析标题与封面）</span>
+              </label>
+              <div className="studio-inline-input-row">
+                <input
+                  id="studio-attachment-url"
+                  type="url"
+                  value={url}
+                  onChange={(event) => setUrl(event.target.value)}
+                  onPaste={(event) => {
+                    const pasted = event.clipboardData.getData('text').trim()
+                    if (parseHttpUrl(pasted)) {
+                      void handleFetchPreview(pasted, { overwrite: false })
+                    }
+                  }}
+                  placeholder="https://…"
+                />
+                <button
+                  type="button"
+                  className="studio-secondary studio-compact-btn"
+                  disabled={previewLoading || !isHttpUrl(url)}
+                  onClick={() => void handleFetchPreview(url, { overwrite: true })}
+                >
+                  {previewLoading ? '解析中…' : '自动解析'}
+                </button>
+              </div>
+              {previewHint && <p className="studio-inline-hint">{previewHint}</p>}
+            </div>
+
             <div className="studio-field-grid">
               <label>
-                <span>标题 *</span>
+                <span>标题（已填链接可留空自动兜底）</span>
                 <input
                   type="text"
-                  required={withAttachment}
                   value={title}
                   maxLength={160}
                   onChange={(event) => setTitle(event.target.value)}
@@ -954,27 +1456,38 @@ function MomentComposer({
                   placeholder="English note"
                 />
               </label>
-              <label>
-                <span>跳转链接</span>
-                <input
-                  type="url"
-                  value={url}
-                  onChange={(event) => setUrl(event.target.value)}
-                  placeholder="https://…"
-                />
-              </label>
-              <label>
-                <span>封面图片地址</span>
-                <input
-                  type="url"
-                  value={imageUrl}
-                  onChange={(event) => setImageUrl(event.target.value)}
-                  placeholder="可选，填写公开图片 URL"
-                />
-              </label>
+              <div className="studio-field studio-span-full">
+                <label htmlFor="studio-attachment-cover">
+                  <span>封面图片地址（可选，也可上传自定义封面）</span>
+                </label>
+                <div className="studio-inline-input-row">
+                  <input
+                    id="studio-attachment-cover"
+                    type="url"
+                    value={imageUrl}
+                    onChange={(event) => setImageUrl(event.target.value)}
+                    placeholder="自动解析或填写公开图片 URL"
+                  />
+                  <input
+                    ref={coverInputRef}
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={handleCoverUpload}
+                  />
+                  <button
+                    type="button"
+                    className="studio-secondary studio-compact-btn"
+                    disabled={uploadingCover}
+                    onClick={() => coverInputRef.current?.click()}
+                  >
+                    {uploadingCover ? '上传中…' : '上传封面'}
+                  </button>
+                </div>
+              </div>
             </div>
 
-            {trimmedTitle && (
+            {previewTitle && (
               <div className="studio-preview-wrap">
                 <span className="studio-preview-label">卡片预览</span>
                 <div className={`moment-attachment studio-preview-card ${type}`}>
@@ -996,9 +1509,15 @@ function MomentComposer({
                   )}
                   <span className="moment-attachment-copy">
                     <span className="moment-attachment-label">{attachmentLabels[type]}</span>
-                    <strong>{trimmedTitle}</strong>
+                    <strong>{previewTitle}</strong>
                     {subtitle.trim() && <span>{subtitle.trim()}</span>}
                   </span>
+                  {resolvedDraftUrl && (
+                    <svg viewBox="0 0 20 20" aria-hidden="true" className="moment-external-icon">
+                      <path d="M11 3h6v6M17 3 9 11" />
+                      <path d="M15 11v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" />
+                    </svg>
+                  )}
                 </div>
               </div>
             )}
@@ -1042,11 +1561,13 @@ function MomentComposer({
         <button className="studio-primary" type="submit" disabled={!canSubmit}>
           {saving
             ? '正在保存…'
-            : isEditing
-              ? '保存修改'
-              : visibility === 'private'
-                ? '私密记录'
-                : '发布片刻'}
+            : isUploading
+              ? '图片上传中…'
+              : isEditing
+                ? '保存修改'
+                : visibility === 'private'
+                  ? '私密记录'
+                  : '发布片刻'}
         </button>
       </div>
     </form>
@@ -1148,6 +1669,9 @@ function RecentMomentsPanel({
                     <span className={`studio-visibility ${moment.visibility}`}>
                       {moment.visibility === 'public' ? '公开' : '仅自己'}
                     </span>
+                    {moment.images.length > 0 && (
+                      <span className="studio-attachment-tag">{moment.images.length} 张图</span>
+                    )}
                     {moment.attachment_type && (
                       <span className="studio-attachment-tag">
                         {attachmentLabels[moment.attachment_type]}
@@ -1157,6 +1681,24 @@ function RecentMomentsPanel({
                     <time dateTime={moment.created_at}>{formatTime(moment.created_at)}</time>
                   </div>
                   {moment.body && <p className="studio-moment-body">{moment.body}</p>}
+                  {moment.images.length > 0 && (
+                    <div className="studio-moment-thumbs">
+                      {moment.images.slice(0, 4).map((img, idx) => (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          key={`${img.url}-${idx}`}
+                          src={img.url}
+                          alt={img.alt || ''}
+                          referrerPolicy="no-referrer"
+                        />
+                      ))}
+                      {moment.images.length > 4 && (
+                        <span className="studio-moment-thumbs-more">
+                          +{moment.images.length - 4}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {moment.attachment_title && (
                     <div className="studio-moment-attachment-line">
                       <strong>{moment.attachment_title}</strong>
