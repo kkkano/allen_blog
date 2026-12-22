@@ -1,6 +1,11 @@
 import { requireAdmin } from '@/lib/adminAuth'
 import { database } from '@/lib/db'
 import {
+  fetchLinkPreview,
+  parseTwitterStatusUrl,
+  resolveImageUrlCandidate,
+} from '@/lib/linkPreview'
+import {
   fallbackAttachmentTitle,
   MAX_MOMENT_IMAGES,
   normalizeMomentImages,
@@ -202,6 +207,54 @@ function parseMomentInput(
   return { data: { body, bodyEn: bodyEn || null, images, visibility, attachment } }
 }
 
+async function enrichMomentInput(data: ParsedMomentInput): Promise<ParsedMomentInput> {
+  const enrichedImages = await Promise.all(
+    data.images.map(async (item) => {
+      try {
+        const resolved = await resolveImageUrlCandidate(item.url)
+        return resolved !== item.url ? { ...item, url: resolved } : item
+      } catch {
+        return item
+      }
+    })
+  )
+
+  let attachment = data.attachment
+  if (attachment) {
+    let imageUrl = attachment.imageUrl
+    if (imageUrl && parseTwitterStatusUrl(imageUrl)) {
+      try {
+        const resolved = await resolveImageUrlCandidate(imageUrl)
+        if (resolved && resolved !== imageUrl) imageUrl = resolved
+      } catch {
+        // Keep original candidate
+      }
+    }
+
+    const titleIsRawUrl = Boolean(parseHttpUrl(attachment.title))
+    const needsEnrich =
+      Boolean(attachment.url) && (titleIsRawUrl || !imageUrl || !attachment.subtitle)
+
+    if (attachment.url && needsEnrich) {
+      try {
+        const { preview } = await fetchLinkPreview(attachment.url)
+        attachment = {
+          ...attachment,
+          title: titleIsRawUrl && preview.title ? preview.title : attachment.title,
+          subtitle: attachment.subtitle || preview.subtitle || null,
+          imageUrl: imageUrl || preview.imageUrl || null,
+        }
+      } catch {
+        attachment = { ...attachment, imageUrl }
+      }
+    } else if (imageUrl !== attachment.imageUrl) {
+      attachment = { ...attachment, imageUrl }
+    }
+  }
+
+  return { ...data, images: enrichedImages, attachment }
+}
+
 export async function GET(request: Request) {
   const owner = new URL(request.url).searchParams.get('scope') === 'owner'
   if (owner) {
@@ -247,7 +300,7 @@ export async function POST(request: Request) {
 
   const parsedInput = parseMomentInput(payload)
   if ('error' in parsedInput) return parsedInput.error
-  const { body, bodyEn, images, visibility, attachment } = parsedInput.data
+  const { body, bodyEn, images, visibility, attachment } = await enrichMomentInput(parsedInput.data)
   const imagesJson = JSON.stringify(images)
 
   try {
@@ -328,7 +381,7 @@ export async function PATCH(request: Request) {
 
   const parsedInput = parseMomentInput(payload)
   if ('error' in parsedInput) return parsedInput.error
-  const { body, bodyEn, images, visibility, attachment } = parsedInput.data
+  const { body, bodyEn, images, visibility, attachment } = await enrichMomentInput(parsedInput.data)
   const imagesJson = JSON.stringify(images)
 
   try {

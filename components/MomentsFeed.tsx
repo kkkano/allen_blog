@@ -297,6 +297,9 @@ function MomentAttachment({
   if (!type || !title) return null
 
   const showCoverImage = Boolean(moment.attachment_image_url) && !imgFailed
+  const coverSrc = moment.attachment_image_url
+    ? `/api/moments/cover/${moment.id}?v=${encodeURIComponent(moment.attachment_image_url)}`
+    : ''
 
   const card = (
     <>
@@ -306,10 +309,9 @@ function MomentAttachment({
           width={82}
           height={98}
           className="moment-attachment-image"
-          src={moment.attachment_image_url as string}
+          src={coverSrc}
           alt=""
           loading="lazy"
-          referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
         />
       ) : (

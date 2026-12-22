@@ -1056,13 +1056,16 @@ function MomentComposer({
         imageUrl?: string | null
       }
 
-      if (preview.title && (overwrite || !title.trim())) {
+      const shouldReplaceTitle = overwrite || !title.trim() || Boolean(parseHttpUrl(title))
+      const shouldReplaceImage = overwrite || !imageUrl.trim() || previewImgError
+
+      if (preview.title && shouldReplaceTitle) {
         setTitle(preview.title)
       }
       if (preview.subtitle && (overwrite || !subtitle.trim())) {
         setSubtitle(preview.subtitle)
       }
-      if (preview.imageUrl && (overwrite || !imageUrl.trim())) {
+      if (preview.imageUrl && shouldReplaceImage) {
         setImageUrl(preview.imageUrl)
         setPreviewImgError(false)
       }
@@ -1395,6 +1398,15 @@ function MomentComposer({
                   type="url"
                   value={url}
                   onChange={(event) => setUrl(event.target.value)}
+                  onBlur={() => {
+                    if (
+                      parseHttpUrl(url) &&
+                      !previewLoading &&
+                      (!title.trim() || Boolean(parseHttpUrl(title)) || !imageUrl.trim())
+                    ) {
+                      void handleFetchPreview(url, { overwrite: false })
+                    }
+                  }}
                   onPaste={(event) => {
                     const pasted = event.clipboardData.getData('text').trim()
                     if (parseHttpUrl(pasted)) {
@@ -1484,6 +1496,11 @@ function MomentComposer({
                     {uploadingCover ? '上传中…' : '上传封面'}
                   </button>
                 </div>
+                {imageUrl.trim() && isHttpUrl(imageUrl) && previewImgError && (
+                  <p className="studio-inline-hint is-error">
+                    这个封面地址无法作为图片显示（可能是网页地址而非图片直链），可点上方「自动解析」或「上传封面」。
+                  </p>
+                )}
               </div>
             </div>
 

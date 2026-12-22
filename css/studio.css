@@ -544,6 +544,9 @@
   font-size: 11.5px;
   line-height: 1.5;
 }
+.studio-inline-hint.is-error {
+  color: var(--accent);
+}
 .studio-image-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
