@@ -271,6 +271,12 @@
 .studio-panel-heading p {
   line-height: 1.6;
 }
+.studio-overview-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .studio-panel-badge {
   display: inline-flex;
   align-items: center;
@@ -1091,6 +1097,10 @@
   background: var(--faint);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 11px;
+}
+.studio-visitor.is-self {
+  color: var(--accent);
+  background: var(--tint);
 }
 .studio-event-detail {
   display: flex;

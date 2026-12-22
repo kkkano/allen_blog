@@ -2,15 +2,28 @@
 
 import { usePathname } from 'next/navigation'
 import { useEffect } from 'react'
+import {
+  ADMIN_IGNORE_STORAGE_KEY,
+  isAutomatedBrowserClient,
+  isValidVisitorId,
+  VISITOR_STORAGE_KEY,
+} from '@/lib/analyticsFilter'
 
-const visitorStorageKey = 'allen_visitor_id'
+function shouldSkipTracking() {
+  if (isAutomatedBrowserClient()) return true
+  try {
+    return window.localStorage.getItem(ADMIN_IGNORE_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 function getVisitorId() {
-  const stored = window.localStorage.getItem(visitorStorageKey)
-  if (stored && /^[0-9a-f-]{36}$/i.test(stored)) return stored
+  const stored = window.localStorage.getItem(VISITOR_STORAGE_KEY)
+  if (isValidVisitorId(stored)) return stored
 
   const created = window.crypto.randomUUID()
-  window.localStorage.setItem(visitorStorageKey, created)
+  window.localStorage.setItem(VISITOR_STORAGE_KEY, created)
   return created
 }
 
@@ -46,6 +59,7 @@ function recordEvent(
 
 export function recordNewsletterSubmission() {
   try {
+    if (shouldSkipTracking()) return
     recordEvent(getVisitorId(), 'newsletter_submit', window.location.pathname, {
       target: '订阅提交',
     })
@@ -59,6 +73,7 @@ export default function ActivityTracker() {
 
   useEffect(() => {
     if (!pathname || pathname === '/studio' || pathname.startsWith('/api/')) return
+    if (shouldSkipTracking()) return
 
     let visitorId: string
     try {

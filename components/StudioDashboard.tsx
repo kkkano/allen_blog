@@ -15,6 +15,11 @@ import {
 import Image from 'next/image'
 import Link from '@/components/Link'
 import {
+  ADMIN_IGNORE_STORAGE_KEY,
+  isValidVisitorId,
+  VISITOR_STORAGE_KEY,
+} from '@/lib/analyticsFilter'
+import {
   fallbackAttachmentTitle,
   MAX_MOMENT_IMAGES,
   normalizeMomentImages,
@@ -28,6 +33,7 @@ import {
 
 type EventType = 'page_view' | 'page_time' | 'click' | 'newsletter_submit'
 type DaysRange = 7 | 30 | 90
+type AnalyticsScope = 'real' | 'all'
 type MomentFilter = 'all' | Visibility
 type EventFilter = 'all' | EventType
 
@@ -43,12 +49,20 @@ type AnalyticsEvent = {
 
 type AnalyticsData = {
   days: number
+  scope?: AnalyticsScope
   summary: {
     page_views: number
     visitors: number
     clicks: number
     subscriptions: number
     average_page_time_ms: number
+  }
+  meta?: {
+    raw_visitors: number
+    real_visitors: number
+    excluded_self_visitors: number
+    filtered_bot_visitors: number
+    self_visitor_ids: string[]
   }
   events: AnalyticsEvent[]
   popularPages: Array<{ path: string; views: number }>
@@ -61,6 +75,11 @@ const daysOptions: Array<{ value: DaysRange; label: string }> = [
   { value: 7, label: '7 天' },
   { value: 30, label: '30 天' },
   { value: 90, label: '90 天' },
+]
+
+const scopeOptions: Array<{ value: AnalyticsScope; label: string }> = [
+  { value: 'real', label: '真实访客' },
+  { value: 'all', label: '全部原始' },
 ]
 
 const attachmentOptions: Array<{ value: AttachmentType; label: string; placeholder: string }> = [
@@ -234,6 +253,7 @@ export default function StudioDashboard() {
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null)
   const [moments, setMoments] = useState<Moment[]>([])
   const [days, setDays] = useState<DaysRange>(30)
+  const [analyticsScope, setAnalyticsScope] = useState<AnalyticsScope>('real')
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
@@ -263,8 +283,22 @@ export default function StudioDashboard() {
     }
   }, [])
 
-  const fetchAnalytics = useCallback(async (targetDays: DaysRange) => {
-    const response = await fetch(`/api/admin/analytics?days=${targetDays}`, { cache: 'no-store' })
+  const fetchAnalytics = useCallback(async (targetDays: DaysRange, targetScope: AnalyticsScope) => {
+    const params = new URLSearchParams({
+      days: String(targetDays),
+      scope: targetScope,
+    })
+    try {
+      const storedVisitorId = window.localStorage.getItem(VISITOR_STORAGE_KEY)
+      if (isValidVisitorId(storedVisitorId)) {
+        params.set('selfVisitorId', storedVisitorId)
+      }
+    } catch {
+      // Ignore storage read failures in restricted browser modes.
+    }
+    const response = await fetch(`/api/admin/analytics?${params.toString()}`, {
+      cache: 'no-store',
+    })
     const payload = await response.json()
     if (response.status === 401) {
       setAuthenticated(false)
@@ -293,10 +327,10 @@ export default function StudioDashboard() {
   }, [])
 
   const refreshData = useCallback(
-    async (targetDays: DaysRange) => {
+    async (targetDays: DaysRange, targetScope: AnalyticsScope) => {
       const reqId = ++analyticsReqIdRef.current
       const [analyticsPayload, momentsPayload] = await Promise.all([
-        fetchAnalytics(targetDays),
+        fetchAnalytics(targetDays, targetScope),
         fetchMoments(),
       ])
       if (analyticsPayload === null || momentsPayload === null) return
@@ -324,7 +358,12 @@ export default function StudioDashboard() {
         setAuthenticated(Boolean(payload.authenticated))
         if (payload.authenticated) {
           try {
-            await refreshData(30)
+            window.localStorage.setItem(ADMIN_IGNORE_STORAGE_KEY, '1')
+          } catch {
+            // Ignore storage write failures in restricted browser modes.
+          }
+          try {
+            await refreshData(30, 'real')
           } catch (err) {
             setPageError(err instanceof Error ? err.message : '工作台暂时无法载入。')
           }
@@ -336,13 +375,11 @@ export default function StudioDashboard() {
       })
   }, [refreshData])
 
-  async function handleDaysChange(nextDays: DaysRange) {
-    if (nextDays === days) return
-    setDays(nextDays)
+  async function reloadAnalytics(nextDays: DaysRange, nextScope: AnalyticsScope) {
     setAnalyticsLoading(true)
     const reqId = ++analyticsReqIdRef.current
     try {
-      const payload = await fetchAnalytics(nextDays)
+      const payload = await fetchAnalytics(nextDays, nextScope)
       if (payload && reqId === analyticsReqIdRef.current) {
         setPageError('')
         setAnalytics(payload)
@@ -350,7 +387,7 @@ export default function StudioDashboard() {
       }
     } catch (err) {
       if (reqId === analyticsReqIdRef.current) {
-        setPageError(err instanceof Error ? err.message : '统计周期切换失败。')
+        setPageError(err instanceof Error ? err.message : '统计筛选切换失败。')
       }
     } finally {
       if (reqId === analyticsReqIdRef.current) {
@@ -359,11 +396,23 @@ export default function StudioDashboard() {
     }
   }
 
+  async function handleDaysChange(nextDays: DaysRange) {
+    if (nextDays === days) return
+    setDays(nextDays)
+    await reloadAnalytics(nextDays, analyticsScope)
+  }
+
+  async function handleScopeChange(nextScope: AnalyticsScope) {
+    if (nextScope === analyticsScope) return
+    setAnalyticsScope(nextScope)
+    await reloadAnalytics(days, nextScope)
+  }
+
   async function handleManualRefresh() {
     if (refreshing) return
     setRefreshing(true)
     try {
-      await refreshData(days)
+      await refreshData(days, analyticsScope)
       showNotice('数据已更新至最新状态')
     } catch (err) {
       setPageError(err instanceof Error ? err.message : '刷新失败。')
@@ -401,7 +450,9 @@ export default function StudioDashboard() {
     setMoments((prev) => prev.filter((item) => item.id !== id))
     setEditingMoment((prev) => (prev?.id === id ? null : prev))
     showNotice('已删除该条片刻')
-    refreshData(days).catch(() => setPageError('片刻已删除，但同步列表失败，请稍后刷新。'))
+    refreshData(days, analyticsScope).catch(() =>
+      setPageError('片刻已删除，但同步列表失败，请稍后刷新。')
+    )
   }
 
   function focusComposer(moveCursorToEnd = false) {
@@ -528,8 +579,10 @@ export default function StudioDashboard() {
       <AnalyticsOverview
         data={analytics}
         days={days}
+        scope={analyticsScope}
         loading={analyticsLoading}
         onChangeDays={handleDaysChange}
+        onChangeScope={handleScopeChange}
       />
 
       <div className="studio-columns">
@@ -568,7 +621,7 @@ export default function StudioDashboard() {
               } else {
                 showNotice(visibility === 'private' ? '已私密记录下来' : '片刻已公开发布')
               }
-              await refreshData(days)
+              await refreshData(days, analyticsScope)
             }}
             onError={setPageError}
           />
@@ -587,7 +640,13 @@ export default function StudioDashboard() {
         onStartWriting={() => focusComposer(false)}
       />
 
-      <RecentEventsPanel events={analytics?.events ?? []} days={days} loading={!analytics} />
+      <RecentEventsPanel
+        events={analytics?.events ?? []}
+        days={days}
+        scope={analyticsScope}
+        selfVisitorIds={analytics?.meta?.self_visitor_ids ?? []}
+        loading={!analytics}
+      />
     </div>
   )
 }
@@ -620,18 +679,22 @@ function StudioSkeleton() {
 function AnalyticsOverview({
   data,
   days,
+  scope,
   loading,
   onChangeDays,
+  onChangeScope,
 }: {
   data: AnalyticsData | null
   days: DaysRange
+  scope: AnalyticsScope
   loading: boolean
   onChangeDays: (days: DaysRange) => void
+  onChangeScope: (scope: AnalyticsScope) => void
 }) {
   const kpiItems = data
     ? [
         {
-          label: '独立访客',
+          label: scope === 'real' ? '真实访客' : '独立访客',
           value: data.summary.visitors.toLocaleString('zh-CN'),
           tone: 'mint',
         },
@@ -658,26 +721,56 @@ function AnalyticsOverview({
       ]
     : null
 
+  const meta = data?.meta
+  let subtitle = '已自动排除站长本人并过滤爬虫与无互动抓取，仅统计真实访问。'
+  if (meta) {
+    if (scope === 'real') {
+      const selfPart =
+        meta.excluded_self_visitors > 0
+          ? `站长本人（${meta.excluded_self_visitors}）与 `
+          : '站长与 '
+      subtitle = `已自动排除${selfPart}${meta.filtered_bot_visitors.toLocaleString('zh-CN')} 个疑似爬虫/无互动访问（原始共 ${meta.raw_visitors.toLocaleString('zh-CN')} 个）。`
+    } else {
+      subtitle = `当前展示全部原始记录（共 ${meta.raw_visitors.toLocaleString('zh-CN')} 个访客编号，其中真实访客 ${meta.real_visitors.toLocaleString('zh-CN')} 个）。`
+    }
+  }
+
   return (
     <section className="studio-panel studio-overview">
       <div className="studio-panel-heading">
         <div>
           <h3>最近 {days} 天概览</h3>
-          <p>仅记录匿名访客编号、页面浏览、点击和可见停留时间。</p>
+          <p>{subtitle}</p>
         </div>
-        <div className="studio-segmented" role="group" aria-label="统计时间范围">
-          {daysOptions.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className="studio-seg-btn"
-              aria-pressed={days === option.value}
-              disabled={loading}
-              onClick={() => onChangeDays(option.value)}
-            >
-              {option.label}
-            </button>
-          ))}
+        <div className="studio-overview-controls">
+          <div className="studio-segmented" role="group" aria-label="访客过滤口径">
+            {scopeOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className="studio-seg-btn"
+                aria-pressed={scope === option.value}
+                disabled={loading}
+                onClick={() => onChangeScope(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <div className="studio-segmented" role="group" aria-label="统计时间范围">
+            {daysOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className="studio-seg-btn"
+                aria-pressed={days === option.value}
+                disabled={loading}
+                onClick={() => onChangeDays(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
       {kpiItems ? (
@@ -1787,14 +1880,22 @@ function RecentMomentsPanel({
 function RecentEventsPanel({
   events,
   days,
+  scope,
+  selfVisitorIds,
   loading,
 }: {
   events: AnalyticsEvent[]
   days: DaysRange
+  scope: AnalyticsScope
+  selfVisitorIds: string[]
   loading: boolean
 }) {
   const [filter, setFilter] = useState<EventFilter>('all')
   const [expanded, setExpanded] = useState(false)
+  const selfVisitorSet = useMemo(
+    () => new Set(selfVisitorIds.map((id) => id.toLowerCase())),
+    [selfVisitorIds]
+  )
 
   const counts = useMemo(() => {
     const map: Record<EventFilter, number> = {
@@ -1855,30 +1956,36 @@ function RecentEventsPanel({
       ) : visibleEvents.length ? (
         <>
           <div className="studio-event-list">
-            {visibleEvents.map((event) => (
-              <article key={event.id}>
-                <span className={`studio-event-badge is-${event.event_type}`}>
-                  {eventLabels[event.event_type]}
-                </span>
-                <span className="studio-visitor" title={`访客 ${event.visitor_id}`}>
-                  {event.visitor_id.slice(0, 8)}
-                </span>
-                <span className="studio-event-detail">
-                  <Link href={event.path} className="studio-event-path">
-                    {event.path}
-                  </Link>
-                  {event.event_type === 'page_time' && (
-                    <span className="studio-event-extra">
-                      · {formatDuration(event.duration_ms || 0)}
-                    </span>
-                  )}
-                  {event.event_type !== 'page_time' && event.target && (
-                    <span className="studio-event-extra">· {event.target}</span>
-                  )}
-                </span>
-                <time dateTime={event.created_at}>{formatTime(event.created_at)}</time>
-              </article>
-            ))}
+            {visibleEvents.map((event) => {
+              const isSelf = selfVisitorSet.has(event.visitor_id.toLowerCase())
+              return (
+                <article key={event.id}>
+                  <span className={`studio-event-badge is-${event.event_type}`}>
+                    {eventLabels[event.event_type]}
+                  </span>
+                  <span
+                    className={`studio-visitor${isSelf ? ' is-self' : ''}`}
+                    title={isSelf ? `站长本人 ${event.visitor_id}` : `访客 ${event.visitor_id}`}
+                  >
+                    {isSelf ? '我自己' : event.visitor_id.slice(0, 8)}
+                  </span>
+                  <span className="studio-event-detail">
+                    <Link href={event.path} className="studio-event-path">
+                      {event.path}
+                    </Link>
+                    {event.event_type === 'page_time' && (
+                      <span className="studio-event-extra">
+                        · {formatDuration(event.duration_ms || 0)}
+                      </span>
+                    )}
+                    {event.event_type !== 'page_time' && event.target && (
+                      <span className="studio-event-extra">· {event.target}</span>
+                    )}
+                  </span>
+                  <time dateTime={event.created_at}>{formatTime(event.created_at)}</time>
+                </article>
+              )
+            })}
           </div>
           {(hiddenCount > 0 || (expanded && filteredEvents.length > INITIAL_EVENTS_COUNT)) && (
             <div className="studio-list-more">
@@ -1896,7 +2003,11 @@ function RecentEventsPanel({
         </>
       ) : (
         <p className="studio-state">
-          {events.length === 0 ? '还没有访客记录。' : '该分类下暂无访客记录。'}
+          {events.length === 0
+            ? scope === 'real'
+              ? '暂无真实访客记录（可切换到「全部原始」查看被过滤的记录）。'
+              : '还没有访客记录。'
+            : '该分类下暂无访客记录。'}
         </p>
       )}
     </section>

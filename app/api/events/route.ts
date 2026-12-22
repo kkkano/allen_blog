@@ -1,23 +1,25 @@
 import { randomUUID } from 'crypto'
+import { getAdminSession } from '@/lib/adminAuth'
+import {
+  isBotUserAgent,
+  isPrefetchRequest,
+  isValidVisitorId,
+  VISITOR_COOKIE_NAME,
+} from '@/lib/analyticsFilter'
 import { database } from '@/lib/db'
 import { isPlainObject, safePath, safeTarget, isSameOrigin } from '@/lib/requestValidation'
 import { NextRequest, NextResponse } from 'next/server'
 
 export const dynamic = 'force-dynamic'
 
-const visitorCookie = 'allen_visitor_id'
 const acceptedEventTypes = new Set(['page_view', 'page_time', 'click', 'newsletter_submit'])
 const visitorCookieLifetime = 60 * 60 * 24 * 365
 
-function validVisitorId(value: string | undefined) {
-  return Boolean(
-    value &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
-  )
-}
-
 export async function POST(request: NextRequest) {
   if (!isSameOrigin(request)) return new NextResponse(null, { status: 403 })
+  if (isPrefetchRequest(request.headers) || isBotUserAgent(request.headers.get('user-agent'))) {
+    return new NextResponse(null, { status: 204 })
+  }
   if (!database) {
     return NextResponse.json({ error: '访问统计尚未配置数据库。' }, { status: 503 })
   }
@@ -37,13 +39,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: '统计事件类型不受支持。' }, { status: 400 })
   }
 
-  const visitorCookieValue = request.cookies.get(visitorCookie)?.value
+  try {
+    if (await getAdminSession()) {
+      return new NextResponse(null, { status: 204 })
+    }
+  } catch {
+    // Continue if admin session verification is transiently unavailable.
+  }
+
+  const visitorCookieValue = request.cookies.get(VISITOR_COOKIE_NAME)?.value
   const providedVisitorId =
-    typeof payload.visitorId === 'string' && validVisitorId(payload.visitorId)
+    typeof payload.visitorId === 'string' && isValidVisitorId(payload.visitorId)
       ? payload.visitorId
       : undefined
   const visitorId =
-    providedVisitorId || (validVisitorId(visitorCookieValue) ? visitorCookieValue! : randomUUID())
+    providedVisitorId || (isValidVisitorId(visitorCookieValue) ? visitorCookieValue : randomUUID())
   const path = safePath(payload.path)
   if (path === '/studio' || path.startsWith('/api/')) return new NextResponse(null, { status: 204 })
   const target = payload.eventType === 'click' ? safeTarget(payload.target) : null
@@ -78,8 +88,8 @@ export async function POST(request: NextRequest) {
     `
     const response = NextResponse.json({ recorded: true }, { status: 201 })
 
-    if (!validVisitorId(visitorCookieValue)) {
-      response.cookies.set(visitorCookie, visitorId, {
+    if (!isValidVisitorId(visitorCookieValue)) {
+      response.cookies.set(VISITOR_COOKIE_NAME, visitorId, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
