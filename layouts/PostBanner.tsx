@@ -24,7 +24,7 @@ interface LayoutProps {
 }
 
 export default function PostMinimal({ content, next, prev, locale = 'zh', children }: LayoutProps) {
-  const { title, images } = content
+  const { path, title, images } = content
   const displayImage =
     images && images.length > 0 ? images[0] : 'https://picsum.photos/seed/picsum/800/400'
 
@@ -49,7 +49,7 @@ export default function PostMinimal({ content, next, prev, locale = 'zh', childr
           <div className="post-text py-4">{children}</div>
           {siteMetadata.comments && (
             <div className="pb-6 pt-6 text-center text-gray-700 dark:text-gray-300" id="comment">
-              <Comments />
+              <Comments term={path} />
             </div>
           )}
           <footer>

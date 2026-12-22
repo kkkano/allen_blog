@@ -23,7 +23,7 @@ interface LayoutProps {
 }
 
 export default function PostLayout({ content, next, prev, locale = 'zh', children }: LayoutProps) {
-  const { date, title } = content
+  const { path, date, title } = content
 
   return (
     <SectionContainer>
@@ -52,7 +52,7 @@ export default function PostLayout({ content, next, prev, locale = 'zh', childre
             </div>
             {siteMetadata.comments && (
               <div className="pb-6 pt-6 text-center text-gray-700 dark:text-gray-300" id="comment">
-                <Comments />
+                <Comments term={path} />
               </div>
             )}
             <footer>

@@ -91,7 +91,7 @@ export default function PostLayout({
         </div>
         {siteMetadata.comments && (
           <section aria-label={t.commentsAria} className="discussion" id="comment">
-            <Comments />
+            <Comments term={path} />
           </section>
         )}
         {(next || prev) && (
